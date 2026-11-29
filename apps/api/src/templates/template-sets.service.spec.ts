@@ -51,6 +51,7 @@ describe('TemplateSetsService', () => {
   };
 
   const mockQueryBuilder = {
+    select: jest.fn().mockReturnThis(),
     where: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
     leftJoinAndSelect: jest.fn().mockReturnThis(),
@@ -506,6 +507,71 @@ describe('TemplateSetsService', () => {
 
       expect(templateSetRepository.save).toHaveBeenCalled();
       expect(result).toHaveProperty('affected', 1);
+    });
+  });
+
+  // 캘린더 스킨 역참조 — 다른 세트가 스킨으로 쓰는 세트는 삭제·다른 사이트 이동을 막는다
+  describe('캘린더 스킨 역참조 보호', () => {
+    const skinReferrer = (id: string, name: string, siteId: string | null, skinSetId: string) =>
+      ({
+        id,
+        name,
+        siteId,
+        productProfile: {
+          version: 1,
+          kind: 'calendar',
+          calendar: { skins: [{ key: 'spring', label: '봄', templateSetId: skinSetId }] },
+        },
+      }) as unknown as TemplateSet;
+
+    it('스킨으로 쓰이는 세트는 삭제를 TEMPLATE_SET_IN_USE 로 막고 참조 세트를 알려 준다', async () => {
+      mockQueryBuilder.getMany.mockResolvedValueOnce([
+        skinReferrer('cal-1', '2027 캘린더', 'site-A', 'template-set-id'),
+      ]);
+
+      await expect(service.remove('template-set-id')).rejects.toMatchObject({
+        response: {
+          code: 'TEMPLATE_SET_IN_USE',
+          usage: expect.objectContaining({ skinOf: [{ id: 'cal-1', name: '2027 캘린더' }] }),
+        },
+      });
+      expect(templateSetRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('프로파일 문자열에만 id 가 있고 skins 에 없으면 막지 않는다', async () => {
+      const row = skinReferrer('cal-2', '다른 캘린더', 'site-A', 'other-set');
+      (row.productProfile as unknown as { note: string }).note = 'template-set-id';
+      mockQueryBuilder.getMany.mockResolvedValueOnce([row]);
+
+      await expect(service.remove('template-set-id')).resolves.toHaveProperty('affected', 1);
+    });
+
+    it('참조 세트와 다른 사이트로 옮기면 400', async () => {
+      templateSetRepository.findOne.mockResolvedValueOnce({ ...mockTemplateSet, siteId: 'site-A' } as TemplateSet);
+      mockQueryBuilder.getMany.mockResolvedValueOnce([
+        skinReferrer('cal-1', '2027 캘린더', 'site-A', 'template-set-id'),
+      ]);
+
+      await expect(service.update('template-set-id', { siteId: 'site-B' })).rejects.toThrow(
+        /캘린더 스킨으로 쓰는 다른 사이트의 템플릿셋이 있어 사이트를 바꿀 수 없습니다: 2027 캘린더/,
+      );
+    });
+
+    it('공유(사이트 없음)로 바꾸는 것은 역검사 없이 허용', async () => {
+      templateSetRepository.findOne.mockResolvedValueOnce({ ...mockTemplateSet, siteId: 'site-A' } as TemplateSet);
+      mockQueryBuilder.getMany.mockClear();
+
+      await expect(service.update('template-set-id', { siteId: null as unknown as string })).resolves.toBeDefined();
+      expect(mockQueryBuilder.getMany).not.toHaveBeenCalled();
+    });
+
+    it('참조 세트와 같은 사이트로 옮기는 것은 허용', async () => {
+      templateSetRepository.findOne.mockResolvedValueOnce({ ...mockTemplateSet, siteId: null } as TemplateSet);
+      mockQueryBuilder.getMany.mockResolvedValueOnce([
+        skinReferrer('cal-1', '2027 캘린더', 'site-A', 'template-set-id'),
+      ]);
+
+      await expect(service.update('template-set-id', { siteId: 'site-A' })).resolves.toBeDefined();
     });
   });
 

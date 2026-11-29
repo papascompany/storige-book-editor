@@ -304,6 +304,19 @@ export class TemplateSetsService {
     } else if (nextSiteId !== templateSet.siteId) {
       await this.assertCalendarSkinSets(templateSet.productProfile, nextSiteId);
     }
+    // 역검사: 이 세트를 스킨으로 쓰는 다른 세트가 있으면, 그 세트들과 다른 사이트로 옮기지 못한다
+    // (공유=null 로 바꾸는 것은 어느 사이트에서도 유효하므로 허용).
+    if (nextSiteId !== templateSet.siteId && nextSiteId !== null) {
+      const referrers = await this.findCalendarSkinReferrers(id);
+      const blocked = referrers.filter((ref) => (ref.siteId ?? null) !== nextSiteId);
+      if (blocked.length > 0) {
+        throw new BadRequestException(
+          `이 템플릿셋을 캘린더 스킨으로 쓰는 다른 사이트의 템플릿셋이 있어 사이트를 바꿀 수 없습니다: ${blocked
+            .map((ref) => ref.name)
+            .join(', ')}`,
+        );
+      }
+    }
 
     const editorMode = dto.editorMode ?? templateSet.editorMode;
 
@@ -334,6 +347,29 @@ export class TemplateSetsService {
     }
     saved.libraryCategoryIds = await this.loadLibraryCategoryIds(saved.id);
     return saved;
+  }
+
+  /**
+   * 캘린더 스킨 역참조 — 프로파일 `calendar.skins[].templateSetId` 로 이 세트를 가리키는 다른 활성 세트.
+   * JSON 컬럼을 id 문자열로 먼저 좁힌 뒤(LIKE) 실제 skins 배열로 다시 거른다.
+   */
+  private async findCalendarSkinReferrers(
+    id: string,
+  ): Promise<Array<{ id: string; name: string; siteId: string | null }>> {
+    const pattern = `%${id.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const rows = await this.templateSetRepository
+      .createQueryBuilder('ts')
+      .select(['ts.id', 'ts.name', 'ts.siteId', 'ts.productProfile'])
+      .where('ts.isDeleted = :deleted', { deleted: false })
+      .andWhere('ts.id != :id', { id })
+      .andWhere('ts.productProfile LIKE :pattern', { pattern })
+      .getMany();
+    return rows
+      .filter((row) => {
+        const skins = row.productProfile?.calendar?.skins;
+        return Array.isArray(skins) && skins.some((skin) => skin?.templateSetId === id);
+      })
+      .map((row) => ({ id: row.id, name: row.name, siteId: row.siteId ?? null }));
   }
 
   /**
@@ -372,6 +408,7 @@ export class TemplateSetsService {
    * 사용 여부 체크:
    * 1. products 테이블 — templateSetId FK 참조 중인 상품 (RelationId 기반)
    * 2. edit_sessions 테이블 — templateSetId 사용 중인 active 세션
+   * 3. 다른 템플릿셋의 캘린더 스킨(productProfile.calendar.skins) 참조
    *
    * 어느 하나라도 > 0이면 BadRequestException, usage 카운트와 상품 ID 반환.
    * 운영 중 잘못된 삭제로 FK 위반/주문 깨짐을 방지.
@@ -406,15 +443,19 @@ export class TemplateSetsService {
     const activeSessions = Number(activeSessionCount?.cnt ?? 0);
     const usedByProducts = usingProducts.map((p) => p.id);
 
-    if (usingProducts.length > 0 || activeSessions > 0) {
+    // 3. 이 템플릿셋을 캘린더 스킨으로 쓰는 다른 활성 템플릿셋
+    const skinReferrers = await this.findCalendarSkinReferrers(id);
+
+    if (usingProducts.length > 0 || activeSessions > 0 || skinReferrers.length > 0) {
       throw new BadRequestException({
         code: 'TEMPLATE_SET_IN_USE',
-        message: '이 템플릿셋은 사용 중입니다. 먼저 상품/편집 세션을 정리하세요.',
+        message: '이 템플릿셋은 사용 중입니다. 먼저 상품/편집 세션/캘린더 스킨 연결을 정리하세요.',
         usage: {
           products: usingProducts.length,
           activeSessions,
           productIds: usedByProducts,
           productTitles: usingProducts.map((p) => p.title),
+          skinOf: skinReferrers.map((ref) => ({ id: ref.id, name: ref.name })),
         },
       });
     }

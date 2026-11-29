@@ -28,6 +28,7 @@ import { TemplateSetType } from '@storige/types';
 import { templateSetsApi, TemplateSetWithOrientation } from '../../api/template-sets';
 import { templatesApi } from '../../api/templates';
 import { ThumbnailImage } from '../../components/ThumbnailImage';
+import { templateSetDeleteErrorText } from './templateSetDeleteError';
 import { pageStepLabel } from './pageStepLabel';
 
 const { Title, Text } = Typography;
@@ -87,8 +88,8 @@ export const TemplateSetList = () => {
       message.success('템플릿셋이 삭제되었습니다.');
       queryClient.invalidateQueries({ queryKey: ['template-sets'] });
     },
-    onError: () => {
-      message.error('템플릿셋 삭제에 실패했습니다.');
+    onError: (error) => {
+      message.error(templateSetDeleteErrorText(error), 6);
     },
   });
 
