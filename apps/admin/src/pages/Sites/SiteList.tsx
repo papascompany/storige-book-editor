@@ -369,16 +369,16 @@ export default function SiteList() {
             label="사이트명"
             rules={[{ required: true, message: '사이트명을 입력해주세요' }]}
           >
-            <Input placeholder="예: 북모아 메인" />
+            <Input placeholder="예: 우리 쇼핑몰 메인" />
           </Form.Item>
           <Form.Item name="domain" label="사이트 URL">
-            <Input placeholder="https://www.bookmoa.co.kr" />
+            <Input placeholder="https://shop.example.com" />
           </Form.Item>
           <Form.Item name="returnUrlBase" label="보관함(returnUrl) 기본 경로">
-            <Input placeholder="https://www.bookmoa.co.kr/mypage" />
+            <Input placeholder="https://shop.example.com/mypage" />
           </Form.Item>
           <Form.Item name="uploadCallbackUrl" label="업로드 콜백 URL (Webhook)">
-            <Input placeholder="https://www.bookmoa.co.kr/storige/proc/synthesis_callback.php" />
+            <Input placeholder="https://shop.example.com/storige/synthesis-callback" />
           </Form.Item>
 
           <Divider orientation="left" plain>
@@ -466,7 +466,7 @@ export default function SiteList() {
           <Form.Item
             name="allowedOrigins"
             label="CORS 허용 origin (줄마다 하나, 또는 콤마)"
-            tooltip="저장할 때 줄바꿈/콤마로 나눕니다. 입력 중 Enter 로 줄을 넣을 수 있습니다. 예: https://www.printy.kr"
+            tooltip="저장할 때 줄바꿈/콤마로 나눕니다. 입력 중 Enter 로 줄을 넣을 수 있습니다. 예: https://shop.example.com"
           >
             <Input.TextArea
               rows={3}

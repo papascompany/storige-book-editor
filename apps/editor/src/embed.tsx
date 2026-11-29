@@ -1793,7 +1793,7 @@ function EmbeddedEditor({
                 ...loadedSpreadConfig,
                 spec: { ...loadedSpreadConfig.spec, caseBind: templateSetCaseBind },
               })
-              console.log('[EmbeddedEditor] D-4 caseBind merged into spreadConfig.spec (output-only):', templateSetCaseBind)
+              console.log('[EmbeddedEditor] caseBind merged into spreadConfig.spec (output-only):', templateSetCaseBind)
             }
           }
         }

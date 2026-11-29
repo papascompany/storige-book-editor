@@ -466,7 +466,7 @@ export const ProductList = () => {
             name="allowCustomSize"
             label="외부 쇼핑몰 사이즈 override 허용"
             valuePropName="checked"
-            tooltip="활성화하면 ?width=148&height=210 (mm) URL 파라미터로 인쇄 사이즈를 직접 지정할 수 있습니다. (북모아 등 외부 쇼핑몰 연동용)"
+            tooltip="활성화하면 ?width=148&height=210 (mm) URL 파라미터로 인쇄 사이즈를 직접 지정할 수 있습니다. (외부 쇼핑몰 연동용)"
           >
             <Switch checkedChildren="허용" unCheckedChildren="금지" />
           </Form.Item>

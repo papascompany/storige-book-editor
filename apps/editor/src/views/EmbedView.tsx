@@ -298,7 +298,7 @@ export default function EmbedView() {
             //    이라, legacy 를 먼저 처리하고 중복방지 플래그를 세우는 호스트는 ②③을 버린다.
             //    그러면 파트너가 구현해 둔 needsAuth 분기와 needAuthRef 폴백이 **구조적으로
             //    발화하지 못한다**(needAuth 는 완료보다 먼저 나가는 경로가 없다 — 발신처는
-            //    embed.tsx 의 완료 분기 2곳뿐이고 GuestAuthPromptModal 은 사용처 0건).
+            //    embed.tsx 의 완료 분기 2곳뿐이다).
             //    그 경우 주문이 files 0·guestToken null 로 담긴다.
             // ⚠️ 위의 `status: 'completed'` 는 **게스트 완료에도 하드코딩 리터럴**이다.
             //    수신 측은 status 로 판정하면 안 되고 needsAuth·files 로 판정해야 한다.

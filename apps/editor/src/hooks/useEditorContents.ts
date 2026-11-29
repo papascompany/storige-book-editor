@@ -1237,7 +1237,7 @@ export function useEditorContents(): UseEditorContentsReturn {
         } else if (seed.adjusted === 'max') {
           console.warn(`[EditorContents] pageCount ${requestedPageCount} > 최대 ${seed.bound} — 템플릿 최대로 보정`)
         } else if (seed.adjusted === 'restore') {
-          console.warn(`[EditorContents] pageCount ${requestedPageCount} < 복원 내지수 ${seed.bound} — 저장 쪽수로 시드(R-196)`)
+          console.warn(`[EditorContents] pageCount ${requestedPageCount} < 복원 내지수 ${seed.bound} — 저장 쪽수로 시드`)
         }
         let effectivePageCount = seed.count
         // 템플릿 실제 내지수보다 적으면 내지수로 보정 (내지 삭제 불가)
@@ -2090,7 +2090,7 @@ export function useEditorContents(): UseEditorContentsReturn {
         } else if (seed.adjusted === 'max') {
           console.warn(`[EditorContents:Spread] pageCount ${requestedPageCount} > 최대 ${seed.bound} — 템플릿 최대로 보정`)
         } else if (seed.adjusted === 'restore') {
-          console.warn(`[EditorContents:Spread] pageCount ${requestedPageCount} < 복원 내지수 ${seed.bound} — 저장 쪽수로 시드(R-196)`)
+          console.warn(`[EditorContents:Spread] pageCount ${requestedPageCount} < 복원 내지수 ${seed.bound} — 저장 쪽수로 시드`)
         }
         let effectivePageCount = seed.count
         // 템플릿 실제 내지수보다 적으면 내지수로 보정 (내지 삭제 불가)

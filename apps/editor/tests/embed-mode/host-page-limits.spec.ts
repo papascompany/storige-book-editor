@@ -508,7 +508,7 @@ test.describe('sessionId 재진입', () => {
     const { opened, sid } = await savedAt24(context, page, 910052)
     const r = await reopen(context, opened.mock, { sessionId: sid, pageCount: 16 })
     await expectPageCount(r.page, 24)
-    expectWarning(r.diag, 'pageCount 16 < 복원 내지수 24 — 저장 쪽수로 시드(R-196)')
+    expectWarning(r.diag, 'pageCount 16 < 복원 내지수 24 — 저장 쪽수로 시드')
     await expectNoEditorError(r.page)
     expectHarnessClean(opened.mock, [opened.diag, r.diag], testInfo)
   })
