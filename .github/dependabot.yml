@@ -1,0 +1,16 @@
+# GitHub Actions 버전 해시 고정값 갱신 전용.
+# 워크플로는 actions 를 커밋 해시로 고정한다(# vX.Y.Z 주석 병기). dependabot 이 해시와 주석을 함께 올린다.
+# npm 패키지는 모노레포 전체에 PR 이 과도하게 열려 여기 넣지 않는다(필요할 때 수동 갱신).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: chore(ci)
