@@ -53,7 +53,7 @@ interface SpineConfigLike {
  * 안전: spec 이 비정상(NaN 등)이면 roundMm01 가 throw → catch 하여 spread/spine 미기록하고 빈 객체 반환.
  * 호출측(완료 update)은 기존 동작(스냅샷 없이)으로 무중단 진행한다.
  *
- * 두 완료 경로(embed.tsx handleFinish, useWorkSave.completeSpreadWork)가 공용으로 사용.
+ * embed.tsx 의 두 완료 경로(handleFinish, instance.complete)가 공용으로 사용.
  *
  * opts.hardcoverWrapMm: 양장 싸바리 모드(caseBind 없음)의 사방 여분 mm. 유한 양수면
  * metadata.spread.outputWidthMm/HeightMm = 총폭/총높이 + wrap×2 를 기록한다. 없으면 기록하지 않는다.

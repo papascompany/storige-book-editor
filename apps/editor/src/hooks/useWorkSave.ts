@@ -1,23 +1,14 @@
 import { useCallback, useState, useMemo } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
-import { useEditorStore } from '@/stores/useEditorStore'
 import { ServicePlugin, core } from '@storige/canvas-core'
-import { designsApi, editSessionsApi, filesApi, storageApi } from '@/api'
-import { buildSpreadSnapshots } from '@/utils/buildSpreadSnapshots'
-import { resolveSpreadInnerPdfSizeMm, computeCoverOutputSizeMm } from '@/utils/photobookSpread'
-import { buildCoverPdfSizeOpt } from '@/utils/hardcoverWrap'
-import { runWithAutosaveSuspended } from '@/utils/autosaveSuspend'
+import { designsApi, storageApi } from '@/api'
 
 // Fabric.js 타입 (런타임에 로드됨)
  
 type FabricObject = any
 
 // 타입 정의
-interface SaveWorkOptions {
-  exportToPdf?: boolean
-}
-
 interface UploadResult {
   thumbnailUrl: string
   jsonUrl: string
@@ -42,12 +33,6 @@ const isError = (error: unknown): error is Error => {
   return error instanceof Error
 }
 
-export interface CompleteSpreadWorkResult {
-  success: boolean
-  jobId?: string
-  error?: string
-}
-
 export interface UseWorkSaveReturn {
   saving: boolean
   workId: string
@@ -60,9 +45,7 @@ export interface UseWorkSaveReturn {
     createdAt: string
     canvases: string[]
   }
-  saveWork: (options?: SaveWorkOptions) => Promise<File | null>
   saveWorkForAdmin: () => Promise<void>
-  completeSpreadWork: () => Promise<CompleteSpreadWorkResult>
 }
 
 /**
@@ -83,9 +66,6 @@ export function useWorkSave(): UseWorkSaveReturn {
 
   const currentSettings = useSettingsStore((state) => state.currentSettings)
   const artwork = useSettingsStore((state) => state.artwork)
-
-  const sessionId = useEditorStore((state) => state.sessionId)
-  const session = useEditorStore((state) => state.session)
 
   // 현재 작업 상태
   const currentWorkState = useMemo(() => ({
@@ -275,84 +255,6 @@ export function useWorkSave(): UseWorkSaveReturn {
   }, [generateThumbnail])
 
   /**
-   * 일반 사용자용 작업 저장
-   */
-  const saveWork = useCallback(async (_options?: SaveWorkOptions): Promise<File | null> => {
-    if (saving) {
-      console.warn('저장 중입니다. 잠시만 기다려주세요.')
-      throw new Error('이미 저장 중입니다')
-    }
-
-    try {
-      setSaving(true)
-      console.log('작업을 저장하는 중입니다...')
-
-      const saveData = await prepareSaveData()
-      console.log('workState', saveData.workState)
-
-      // 파일 업로드
-      const { thumbnailUrl, jsonUrl } = await uploadFiles(saveData)
-      console.log('파일 업로드 완료:', { thumbnailUrl, jsonUrl })
-
-      // 기존 workId가 있으면 업데이트, 없으면 생성
-      if (workId) {
-        // 기존 디자인 업데이트
-        const updateResult = await designsApi.updateDesign(workId, {
-          name: saveData.workState.name,
-          imageUrl: thumbnailUrl || undefined,
-          mediaUrl: jsonUrl,
-          metadata: {
-            productId: saveData.workState.productId,
-            sizeNo: saveData.workState.sizeNo,
-            totalPage: saveData.workState.totalPage,
-            settings: saveData.workState.settings as Record<string, unknown>,
-          },
-        })
-
-        if (!updateResult.success) {
-          throw new Error(updateResult.error?.message || '디자인 업데이트 실패')
-        }
-
-        console.log('디자인 업데이트 완료:', updateResult.data?.id)
-      } else {
-        // 새 디자인 생성
-        const createResult = await designsApi.createDesign({
-          name: saveData.workState.name,
-          imageUrl: thumbnailUrl || undefined,
-          mediaUrl: jsonUrl,
-          metadata: {
-            productId: saveData.workState.productId,
-            sizeNo: saveData.workState.sizeNo,
-            totalPage: saveData.workState.totalPage,
-            settings: saveData.workState.settings as Record<string, unknown>,
-          },
-        })
-
-        if (!createResult.success || !createResult.data) {
-          throw new Error(createResult.error?.message || '디자인 생성 실패')
-        }
-
-        const newWorkId = createResult.data.id
-        if (newWorkId) {
-          setWorkId(newWorkId)
-        }
-        console.log('새 디자인 생성 완료:', newWorkId)
-      }
-
-      console.log('작업이 성공적으로 저장되었습니다')
-      localStorage.setItem('lastSavedTimestamp', new Date().toISOString())
-
-      return null
-    } catch (error) {
-      console.error('작업 저장 오류:', error)
-      const errorMessage = isError(error) ? error.message : '알 수 없는 오류'
-      throw new Error(`작업 저장에 실패했습니다: ${errorMessage}`)
-    } finally {
-      setSaving(false)
-    }
-  }, [saving, prepareSaveData, uploadFiles, workId])
-
-  /**
    * 관리자용 작업 저장
    * 콘텐츠 편집 모드에서 사용 (template, background, element, frame, image)
    */
@@ -429,264 +331,10 @@ export function useWorkSave(): UseWorkSaveReturn {
     }
   }, [saving, prepareSaveData, uploadFiles, workId])
 
-  /**
-   * 스프레드 모드 작업 완료 (PDF 생성 및 Worker Job 생성)
-   *
-   * 처리 순서:
-   * 1. allCanvas[0] (스프레드) → cover.pdf 업로드
-   * 2. allCanvas[1~N] (내지) → 개별 PDF 업로드
-   * 3. EditSession 완료 API 호출 → Worker Job 자동 생성
-   */
-  const completeSpreadWork = useCallback(async (): Promise<CompleteSpreadWorkResult> => {
-    const isSpreadMode = useAppStore.getState().isSpreadMode
-
-    if (!isSpreadMode) {
-      console.error('[useWorkSave] completeSpreadWork는 스프레드 모드에서만 사용 가능합니다.')
-      return {
-        success: false,
-        error: '스프레드 모드가 아닙니다.',
-      }
-    }
-
-    if (saving) {
-      console.warn('[useWorkSave] 이미 저장 중입니다.')
-      return {
-        success: false,
-        error: '이미 저장 중입니다.',
-      }
-    }
-
-    try {
-      setSaving(true)
-      console.log('[useWorkSave:Spread] 스프레드 작업 완료 시작...')
-
-      if (allCanvas.length < 1) {
-        throw new Error('캔버스가 없습니다.')
-      }
-
-      if (!sessionId) {
-        throw new Error('편집 세션이 없습니다. (sessionId 누락)')
-      }
-
-      const orderSeqnoFromSession = (session as any)?.orderSeqno as number | undefined
-      // 출력 크기 산출은 embed.tsx handleFinish 와 photobookSpread 헬퍼를
-      // **단일 진실원**으로 공유한다(경로별 출력 크기 불일치 회귀 방지).
-      const settingsAtFinish = useSettingsStore.getState()
-      const spreadCfg = settingsAtFinish.spreadConfig
-      // 양장 싸바리 모드(caseBind 없음): 표지 PDF 페이지 = 총폭/총높이 + 사방 wrapMm.
-      const hardcoverWrap = settingsAtFinish.hardcoverWrap
-      // content.pdf 페이지 크기: innerSpec 2-up → (싸바리 모드일 때만) 템플릿셋 판형(pageTrimMm)
-      // → 기존 폴백(주문 판형 → 210×297).
-      const { widthMm: innerWidthMm, heightMm: innerHeightMm } = resolveSpreadInnerPdfSizeMm({
-        spreadConfig: spreadCfg,
-        pageTrimMm: settingsAtFinish.pageTrimMm,
-        hardcoverWrapActive: hardcoverWrap != null,
-        fallback: {
-          widthMm: (artwork as any)?.sizeInfo?.width ?? 210,
-          heightMm: (artwork as any)?.sizeInfo?.height ?? 297,
-        },
-      })
-      const cutSize = 3
-
-      // 작업사이즈(재단+블리드)+코너마커+TrimBox 출력 게이팅.
-      // templateSet 에서 운반한 printMarkConfig 를 saveMultiPagePDFAsBlob 의 size 에 전달.
-      // ServicePlugin 게이트(cropMarkEnabled && bleedMm>0)에서만 작업사이즈 경로 활성.
-      // 미설정(null) → undefined → 게이트 OFF(현행 trim 출력 그대로).
-      const printMarkCfg = useSettingsStore.getState().printMarkConfig
-      const markOpt = {
-        bleedMm: printMarkCfg?.bleedMm,
-        cropMarkEnabled: printMarkCfg?.cropMarkEnabled,
-      }
-
-      // ========================================================================
-      // 1. 스프레드 표지 (allCanvas[0]) → 단일 PDF → filesApi.upload(type='cover')
-      // ========================================================================
-      const spreadCanvas = allCanvas[0]
-      const spreadEditor = allEditors[0]
-
-      if (!spreadCanvas || !spreadEditor) {
-        throw new Error('스프레드 표지 캔버스를 찾을 수 없습니다.')
-      }
-
-      console.log('[useWorkSave:Spread] 1. 스프레드 표지 PDF 생성 + 업로드 중...')
-
-      const spreadPlugin = spreadEditor.getPlugin<ServicePlugin>('ServicePlugin')
-      if (!spreadPlugin) {
-        throw new Error('스프레드 표지의 ServicePlugin을 찾을 수 없습니다.')
-      }
-
-      // 표지(펼침면) = 단일 페이지 PDF. 기존 spreadPlugin.exportToPDF() 는 ServicePlugin 에
-      // 미정의(TypeError) 였음 → 내지와 동일하게 saveMultiPagePDFAsBlob 사용.
-      // 폭/높이는 표지 '펼침면 전체' mm, dpi=300(내지와 통일).
-      // ⚠️ 무결성: 책등 가변(비동기 트랜잭션) 직후 저장 시 settingsStore 가 아직 stale 일 수
-      // 있으므로, 방금 트랜잭션이 갱신한 SpreadPlugin.currentLayout(getLayout)을 단일 진실 소스로
-      // 우선 사용. 폴백: settingsStore → 내지 치수.
-      const spreadLayout = (
-        spreadEditor.getPlugin('SpreadPlugin') as
-          | { getLayout?: () => { totalWidthMm?: number; totalHeightMm?: number } | null }
-          | null
-      )?.getLayout?.()
-      const coverWidthMm = spreadLayout?.totalWidthMm ?? spreadCfg?.totalWidthMm ?? innerWidthMm
-      const coverHeightMm = spreadLayout?.totalHeightMm ?? spreadCfg?.totalHeightMm ?? innerHeightMm
-      // 표지 PDF size 옵션(buildCoverPdfSizeOpt, embed 와 같은 헬퍼):
-      //  - 싸바리 모드 → wrapMm (printSize·markOpt 없음)
-      //  - 하드커버(caseBind) → printSize = wrap 포함 출력 사이즈(콘텐츠 trim 렌더 중앙 배치, markOpt 없음)
-      //  - 그 밖 → markOpt
-      const coverOutputSize = computeCoverOutputSizeMm(spreadCfg)
-      // PDF 생성 창(excludeFromExport 임시 플래깅) 동안 autosave suspend — 누락 방지.
-      const coverPdfBlob = await runWithAutosaveSuspended(() => spreadPlugin.saveMultiPagePDFAsBlob(
-        [spreadCanvas] as any,
-        [spreadEditor],
-        `spread_cover_${Date.now()}`,
-        buildCoverPdfSizeOpt({
-          contentWidthMm: coverWidthMm,
-          contentHeightMm: coverHeightMm,
-          cutSize,
-          hardcoverWrap,
-          caseBindOutput: coverOutputSize,
-          markOpt,
-        }),
-        undefined,
-        300,
-      ))
-      const coverFile = new File(
-        [coverPdfBlob],
-        `spread_cover_${Date.now()}.pdf`,
-        { type: 'application/pdf' },
-      )
-      const coverUploadResult = await filesApi.upload({
-        file: coverFile,
-        type: 'cover',
-        orderSeqno: orderSeqnoFromSession,
-        metadata: {
-          generatedBy: 'editor',
-          editSessionId: sessionId,
-          mode: 'spread',
-          isSpreadCover: true,
-        },
-      })
-      const coverPdfFileId = coverUploadResult.id
-      console.log('[useWorkSave:Spread] 표지 업로드 완료:', coverPdfFileId)
-
-      // ========================================================================
-      // 2. 내지 N개 (allCanvas[1~N]) → 단일 multi-page PDF → filesApi.upload(type='content')
-      // ========================================================================
-      const innerCanvases = allCanvas.slice(1)
-      const innerEditors = allEditors.slice(1)
-
-      if (innerCanvases.length === 0 || innerEditors.length === 0) {
-        throw new Error('내지 캔버스가 없습니다.')
-      }
-
-      console.log(`[useWorkSave:Spread] 2. 내지 ${innerCanvases.length}개 → multi-page PDF 합성 중...`)
-
-      const firstInnerEditor = innerEditors[0]
-      const firstInnerPlugin = firstInnerEditor.getPlugin<ServicePlugin>('ServicePlugin')
-      if (!firstInnerPlugin) {
-        throw new Error('내지의 ServicePlugin을 찾을 수 없습니다.')
-      }
-
-      const contentPdfBlob = await runWithAutosaveSuspended(() => firstInnerPlugin.saveMultiPagePDFAsBlob(
-        innerCanvases as any,
-        innerEditors,
-        `spread_content_${Date.now()}`,
-        { width: innerWidthMm, height: innerHeightMm, cutSize, ...markOpt },
-        undefined,
-        300,
-      ))
-
-      const contentFile = new File(
-        [contentPdfBlob],
-        `spread_content_${Date.now()}.pdf`,
-        { type: 'application/pdf' },
-      )
-      const contentUploadResult = await filesApi.upload({
-        file: contentFile,
-        type: 'content',
-        orderSeqno: orderSeqnoFromSession,
-        metadata: {
-          generatedBy: 'editor',
-          editSessionId: sessionId,
-          mode: 'spread',
-          pageCount: innerCanvases.length,
-        },
-      })
-      const contentPdfFileId = contentUploadResult.id
-      console.log('[useWorkSave:Spread] 내지 multi-page PDF 업로드 완료:', contentPdfFileId)
-
-      // ========================================================================
-      // 3. EditSession 갱신 + 완료
-      //    spread 모드는 서버측에서 자동 검증 잡 발행을 스킵 (펼침면 사이즈 검증 충돌 방지)
-      //    실제 합성은 PHP가 별도로 worker-jobs/synthesize/external 호출 시점에 수행
-      // ========================================================================
-      console.log('[useWorkSave:Spread] 3. EditSession 완료 API 호출 중...')
-
-      // 출력재현 단일소스: metadata.spread/spine 스냅샷 저장(additive). 실패해도 완료 무중단.
-      const spreadSnapshots = buildSpreadSnapshots(
-        useSettingsStore.getState().spreadConfig,
-        useSettingsStore.getState().spineConfig,
-        innerCanvases.length,
-        { hardcoverWrapMm: hardcoverWrap?.wrapPerSideMm },
-      )
-      await editSessionsApi.update(sessionId, {
-        coverFileId: coverPdfFileId,
-        contentFileId: contentPdfFileId,
-        metadata: {
-          spreadContentPageCount: innerCanvases.length,
-          // 정밀화: 산출물 fileId 기록 → 재진입 시 첨부 오인/underlay 재승격 차단을 값 일치로 좁힘
-          editorOutputContentFileId: contentPdfFileId,
-          ...(spreadSnapshots.spread ? { spread: spreadSnapshots.spread } : {}),
-          ...(spreadSnapshots.spine ? { spine: spreadSnapshots.spine } : {}),
-        },
-      })
-
-      const completedSession = await editSessionsApi.complete(sessionId)
-      console.log('[useWorkSave:Spread] EditSession 완료:', completedSession.id)
-
-      // 4. 부모(PHP) 윈도우에 완료 알림 (iframe 임베드 환경)
-      if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
-        window.parent.postMessage(
-          {
-            type: 'storige:completed',
-            payload: {
-              sessionId: completedSession.id,
-              orderSeqno: Number(completedSession.orderSeqno),
-              status: completedSession.status,
-              completedAt: completedSession.completedAt,
-              files: {
-                coverFileId: completedSession.coverFileId,
-                contentFileId: completedSession.contentFileId,
-              },
-            },
-          },
-          '*',
-        )
-      }
-
-      console.log('[useWorkSave:Spread] 스프레드 작업 완료!')
-
-      return {
-        success: true,
-        jobId: completedSession.id,
-      }
-    } catch (error) {
-      console.error('[useWorkSave:Spread] 오류:', error)
-      const errorMessage = isError(error) ? error.message : '알 수 없는 오류'
-      return {
-        success: false,
-        error: errorMessage,
-      }
-    } finally {
-      setSaving(false)
-    }
-  }, [saving, allCanvas, allEditors, sessionId, session, artwork])
-
   return {
     saving,
     workId,
     currentWorkState,
-    saveWork,
     saveWorkForAdmin,
-    completeSpreadWork,
   }
 }

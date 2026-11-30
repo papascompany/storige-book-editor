@@ -145,7 +145,7 @@ export function innerSpecToPlaceholderSpec(spec: SpreadInnerSpec): SpreadSpec {
 
 // ============================================================================
 // 출력 계약 헬퍼 — 내지 페이지 크기 · 표지 출력 크기 · pageCount
-// embed.tsx(handleFinish/instance.complete)와 useWorkSave.completeSpreadWork 두 완료 경로가
+// embed.tsx 의 두 완료 경로(handleFinish/instance.complete)가
 // **반드시 이 헬퍼를 단일 진실원으로** 사용한다(경로별 출력 크기 불일치 회귀 방지).
 // ============================================================================
 

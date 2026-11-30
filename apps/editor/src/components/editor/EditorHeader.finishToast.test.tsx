@@ -19,7 +19,7 @@ vi.mock('./HistoryPanel', () => ({ default: () => null }))
 vi.mock('./AutoSaveIndicator', () => ({ AutoSaveIndicator: () => null }))
 vi.mock('./RequiredEditConfirmModal', () => ({ default: () => null }))
 vi.mock('@/hooks/useWorkSave', () => ({
-  useWorkSave: () => ({ saveWork: vi.fn(), saveWorkForAdmin: vi.fn() }),
+  useWorkSave: () => ({ saveWorkForAdmin: vi.fn() }),
 }))
 vi.mock('@/hooks/useTemplateSetSave', () => ({
   useTemplateSetSave: () => ({ saving: false, saveTemplateSet: vi.fn() }),

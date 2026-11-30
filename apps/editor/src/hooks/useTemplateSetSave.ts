@@ -24,7 +24,7 @@ import type { CanvasData } from '@storige/types'
  *     excludeFromExport 플래그로 자연스럽게 제외됨
  *
  * editor_designs 에 작품으로 저장하던 기존 saveWorkForAdmin 과는 별개 흐름.
- * 고객 흐름(saveWork / edit-sessions) 에는 영향 없음.
+ * 고객 흐름(edit-sessions) 에는 영향 없음.
  */
 export interface UseTemplateSetSaveReturn {
   saving: boolean
