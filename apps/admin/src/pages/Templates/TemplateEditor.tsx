@@ -150,6 +150,13 @@ export const TemplateEditor = () => {
   // 폼 인스턴스
   const [form] = Form.useForm();
   const [spreadForm] = Form.useForm();
+  // 단면 유형의 현재 치수 — 프리셋 방향 토글이 폼 방향을 따르게 한다.
+  // spread 는 이 모달에 치수 칸이 없고(2차 모달에서 정함) 가로가 긴 것이 방향을 뜻하지 않으므로 넘기지 않는다.
+  const watchedWidthMm = Form.useWatch<number | undefined>('width', form);
+  const watchedHeightMm = Form.useWatch<number | undefined>('height', form);
+  const presetSizeMm = selectedType === 'spread'
+    ? { width: undefined, height: undefined }
+    : { width: watchedWidthMm, height: watchedHeightMm };
 
   // 프리셋 → 1차 모달 width/height 주입 (spread 는 필드 자체가 없으므로 스킵 — 2차 모달에서 적용)
   const injectPresetIntoForm = (preset: FormatPresetApplyPayload, basis: 'trim' | 'work') => {
@@ -518,6 +525,8 @@ export const TemplateEditor = () => {
                 injectPresetIntoForm(payload, dimensionBasis);
               }}
               onCustom={() => setPresetSelection(null)}
+              currentWidthMm={presetSizeMm.width}
+              currentHeightMm={presetSizeMm.height}
             />
             <Form.Item noStyle shouldUpdate={(prev, curr) => prev.type !== curr.type}>
               {({ getFieldValue }) =>
