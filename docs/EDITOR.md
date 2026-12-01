@@ -103,6 +103,7 @@ interface Template {
 - **소프트 삭제**: `isDeleted` 필드 사용
 - **템플릿 삭제 시**: 해당 템플릿을 사용 중인 템플릿셋 확인 → 처리 여부 결정
 - **템플릿셋 삭제 시**: 해당 템플릿셋을 사용 중인 상품 확인 → 처리 여부 결정
+- **템플릿셋 삭제·사이트 이동 보호(2026-11-29)**: 서버(`template-sets.service.ts`)가 상품 연결·진행 중 편집 세션·**다른 캘린더 세트의 스킨 연결**(`productProfile.calendar.skins[].templateSetId`) 중 하나라도 있으면 삭제를 `TEMPLATE_SET_IN_USE`(400)로 막고 `usage`(`products`·`sessions`·`skinOf`)로 알려 준다. 스킨으로 쓰이는 세트를 그 참조 세트들과 다른 사이트로 옮기는 수정도 400 으로 막는다(공유 전환은 허용). admin 은 막힌 이유를 이름과 함께 표시한다(`templateSetDeleteError.ts`).
 
 ---
 
@@ -597,7 +598,7 @@ per-character `styles`(이탤릭·부분색)는 직렬화 리스트(`packages/ca
 - 기존 180° 고정 → **호 각도 슬라이더(30~340°)** + **프리셋 칩(반원/¾/원형)**. `generatePathData(r,reverse,deg)` — 180°는 기존과 동일(회귀 0).
 - `arcDeg`는 `curveArcDeg`로 직렬화(`curveRadius/curveDirection`과 동일).
 - 배지 = 상단 텍스트(곡선 상단) + 하단 텍스트(곡선 하단) 2개. 패치/병뚜껑/라벨.
-- **PDF 출력 안전**: 출력은 `toDataURL('png')` 래스터 캡처(`useWorkSave.ts`)라 fabric이 그린 곡선 텍스트가 그대로 PNG→PDF에 출력됨.
+- **PDF 출력 안전**: 출력은 `toDataURL('png')` 래스터 캡처(`embed.tsx` 완료 경로 → `ServicePlugin`)라 fabric이 그린 곡선 텍스트가 그대로 PNG→PDF에 출력됨.
 - `EffectPlugin.textCurve`(글자 그룹 분해)는 죽은 레거시 — 미사용.
 
 ### 14.4 게스트 세션 폴백 (MEMBER_REQUIRED 400 방어)
@@ -771,7 +772,7 @@ per-character `styles`(이탤릭·부분색)는 직렬화 리스트(`packages/ca
 `/api/woff2ToTtf` 404(미구현) 해소: NestJS `POST /library/woff2ToTtf`(wawoff2 decompress, SSRF 화이트리스트), `FontPlugin` 이 상대경로 대신 apiBaseUrl 호출 + TTF 원본 fast-path. ※텍스트 아웃라인화 실발효는 폰트 시딩(제품결정) 후.
 
 ### 19.3 출력재현 단일소스 — metadata.spread/spine 저장 + 검증 게이트 (`df99d69`, P0-1·P0-2)
-- 편집기 완료 시 `EditSession.metadata.spread`(SpreadSnapshot: spec/totalWidthMm/totalHeightMm/dpi) + `metadata.spine`(SpineSnapshot: pageCount/paperType/bindingType/spineWidthMm/formulaVersion/spineWidthSource) 저장. 공용 util `apps/editor/src/utils/buildSpreadSnapshots.ts`(총폭은 `computeSpreadDimensions`로 wing×2 포함 재계산, try/catch 무중단). 두 완료경로(embed.tsx, useWorkSave.ts) 공용.
+- 편집기 완료 시 `EditSession.metadata.spread`(SpreadSnapshot: spec/totalWidthMm/totalHeightMm/dpi) + `metadata.spine`(SpineSnapshot: pageCount/paperType/bindingType/spineWidthMm/formulaVersion/spineWidthSource) 저장. 공용 util `apps/editor/src/utils/buildSpreadSnapshots.ts`(총폭은 `computeSpreadDimensions`로 wing×2 포함 재계산, try/catch 무중단). embed.tsx 완료 경로(handleFinish·instance.complete) 공용. (단독 실행 완료 경로 `useWorkSave.completeSpreadWork` 는 호출처가 없어 2026-11-30 삭제.)
 - 서버 검증 게이트를 `session.mode===SPREAD`(편집기가 안 보냄) → **`metadata.spread 존재`** 로 전환(`edit-sessions.service.ts validateSpreadSnapshot`). SOFT 기록(`metadata.spreadValidation`).
 - types: `SPINE_FORMULA_VERSION`, `SpineSnapshot.spineWidthSource`, `SpreadValidationResult`+`EditSessionMetadata.spreadValidation`.
 
@@ -806,7 +807,7 @@ per-character `styles`(이탤릭·부분색)는 직렬화 리스트(`packages/ca
 ### 19.10 핵심 파일 매핑
 | 영역 | 파일 |
 |---|---|
-| 스냅샷 직렬화 | `apps/editor/src/utils/buildSpreadSnapshots.ts`, `embed.tsx`(완료), `hooks/useWorkSave.ts` |
+| 스냅샷 직렬화 | `apps/editor/src/utils/buildSpreadSnapshots.ts`, `embed.tsx`(완료) |
 | 영역 클릭 포커싱 | `packages/canvas-core/src/plugins/SpreadPlugin.ts` (`handleRegionClick`/`getRegionAtPoint`/`focusRegion`/`renderFocusOverlay`) |
 | 책등→총폭 재계산 | `apps/editor/src/stores/useSettingsStore.ts` (`updateSpreadSpineWidth`) |
 | 스냅샷/권위 검증 | `apps/api/src/edit-sessions/edit-sessions.service.ts` (`validateSpreadSnapshot`, `compareSpreadWithTemplateAuthority`) |
