@@ -1,6 +1,5 @@
-import { Module, DynamicModule, Provider } from '@nestjs/common';
-import { TypeOrmModule, getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { TemplatesService } from './templates.service';
 import { TemplatesController } from './templates.controller';
 import { TemplateSetsService } from './template-sets.service';
@@ -19,23 +18,6 @@ import { TemplateSetLibraryCategory } from './entities/template-set-library-cate
 import { ProductTemplateSet } from './entities/product-template-set.entity';
 import { Product } from '../products/entities/product.entity';
 
-// 파트너 쇼핑몰 카테고리 DB 조건부 import
-const bookmoaImports: DynamicModule[] = [];
-const bookmoaProviders: Provider[] = [];
-
-if (process.env.BOOKMOA_DB_PASSWORD) {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { BookmoaCategoryEntity } = require('../bookmoa-entities/category.entity');
-  bookmoaImports.push(TypeOrmModule.forFeature([BookmoaCategoryEntity], 'bookmoa'));
-
-  // Repository provider for ProductTemplateSetsService
-  bookmoaProviders.push({
-    provide: 'BOOKMOA_CATEGORY_REPOSITORY',
-    useFactory: (dataSource: DataSource) => dataSource.getRepository(BookmoaCategoryEntity),
-    inject: [getDataSourceToken('bookmoa')],
-  });
-}
-
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -48,8 +30,6 @@ if (process.env.BOOKMOA_DB_PASSWORD) {
       Product,
       FormatPreset,
     ]),
-    // 파트너 쇼핑몰 카테고리 (상품명 조회용) - 조건부 로드
-    ...bookmoaImports,
   ],
   controllers: [
     TemplatesController,
@@ -64,8 +44,6 @@ if (process.env.BOOKMOA_DB_PASSWORD) {
     CategoriesService,
     ProductTemplateSetsService,
     FormatPresetsService,
-    // 파트너 쇼핑몰 category repository (조건부)
-    ...bookmoaProviders,
   ],
   exports: [
     TemplatesService,

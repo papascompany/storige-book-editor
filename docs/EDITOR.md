@@ -939,7 +939,7 @@ per-character `styles`(이탤릭·부분색)는 직렬화 리스트(`packages/ca
 
 - `VITE_ENABLE_CALENDAR`(editor 빌드 변수, `apps/editor/.env.example:13`): 미설정·`'false'` 외 모든 값 = **on**. 정확히 `'false'` 면 CalendarPlugin 등록(`utils/createCanvas.ts:53`)과 도구 막대 달력 메뉴(`ToolBar.tsx:37`)를 끈다(프로파일 NULL 세트는 값과 무관하게 현행). 빌드 시점 변수라 값을 바꾸면 master push(Vercel 재빌드) 뒤 반영(DEPLOYMENT 환경 변수 표).
 - canvas-core vitest(`canvas` 네이티브 모듈, fabric node 엔트리)는 **Node 24** 로 실행한다. Node 26 에서는 수집 단계에서 실패한다(`packages/canvas-core/vitest.setup.ts` 처방). api jest 일부 스위트(`better-sqlite3`)는 빌드된 Node 로.
-- compose 서비스 이름 `mariadb`(클라이언트 `mariadb`·`mariadb-admin`·`mariadb-dump`), dev 로그 pino-pretty 미설치 시 JSON 폴백, worker `.env.development.example`, `BOOKMOA_DB_PASSWORD=` 로 bookmoa 연동 끄기 등 자세한 것은 [`DEPLOYMENT.md`](./DEPLOYMENT.md) **「5. 로컬 기동 시 알아둘 점 (2026-10-17)」**.
+- compose 서비스 이름 `mariadb`(클라이언트 `mariadb`·`mariadb-admin`·`mariadb-dump`), dev 로그 pino-pretty 미설치 시 JSON 폴백, worker `.env.development.example`, 파트너 쇼핑몰 DB 직접 연동 모듈 삭제(2026-12) 등 자세한 것은 [`DEPLOYMENT.md`](./DEPLOYMENT.md) **「5. 로컬 기동 시 알아둘 점 (2026-10-17)」**.
 - 런처 로컬 e2e 전제(로컬 사이트 editor 코드를 worker 코드와 분리하지 않으면 런처 403, worker-local `WORKER_API_KEY`·`OUTPUTS_PATH`, `OUTPUT_SIGN_SECRET` 없으면 완료 잡 deliverables 503)는 P2 계획 §7.
 
 ### 21.6 핵심 파일 매핑

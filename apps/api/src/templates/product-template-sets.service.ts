@@ -2,11 +2,9 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
-  Optional,
-  Inject,
 } from '@nestjs/common';
-import { InjectRepository, getRepositoryToken } from '@nestjs/typeorm';
-import { Repository, IsNull, In } from 'typeorm';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, IsNull } from 'typeorm';
 import { ProductTemplateSet } from './entities/product-template-set.entity';
 import { TemplateSet } from './entities/template-set.entity';
 import {
@@ -19,30 +17,14 @@ import {
   ProductTemplateSetListResponseDto,
 } from './dto/product-template-set.dto';
 
-// 파트너 쇼핑몰 카테고리 엔티티 타입 (조건부 import)
-interface BookmoaCategoryLike {
-  sortcode: string;
-  cateName: string;
-}
-
 @Injectable()
 export class ProductTemplateSetsService {
-  private categoryRepository: Repository<BookmoaCategoryLike> | null = null;
-
   constructor(
     @InjectRepository(ProductTemplateSet)
     private ptsRepository: Repository<ProductTemplateSet>,
     @InjectRepository(TemplateSet)
     private templateSetRepository: Repository<TemplateSet>,
-    @Optional()
-    @Inject('BOOKMOA_CATEGORY_REPOSITORY')
-    categoryRepository?: Repository<BookmoaCategoryLike>,
-  ) {
-    // 조건부로 주입된 repository 저장
-    if (categoryRepository) {
-      this.categoryRepository = categoryRepository;
-    }
-  }
+  ) {}
 
   /**
    * 상품-템플릿셋 연결 생성
@@ -189,26 +171,8 @@ export class ProductTemplateSetsService {
       .take(limit)
       .getManyAndCount();
 
-    // 카테고리 이름 조회 (파트너 쇼핑몰 카테고리 DB에서)
-    const sortcodes = [...new Set(items.map((item) => item.sortcode))];
-    const categoryMap = new Map<string, string>();
-
-    if (sortcodes.length > 0 && this.categoryRepository) {
-      try {
-        const categories = await this.categoryRepository.find({
-          where: { sortcode: In(sortcodes) },
-        });
-        categories.forEach((cat) => {
-          categoryMap.set(cat.sortcode, cat.cateName);
-        });
-      } catch (error) {
-        // 파트너 쇼핑몰 카테고리 DB 연결 실패 시 무시
-        console.warn('Failed to fetch category names from bookmoa:', error.message);
-      }
-    }
-
     return {
-      items: items.map((item) => this.toResponseDto(item, categoryMap.get(item.sortcode))),
+      items: items.map((item) => this.toResponseDto(item)),
       total,
       page,
       limit,

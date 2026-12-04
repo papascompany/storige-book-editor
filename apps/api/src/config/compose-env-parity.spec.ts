@@ -153,11 +153,6 @@ type UnmappedKind =
 const API_UNMAPPED_ALLOWLIST: ReadonlyArray<{ key: string; kind: UnmappedKind; reason: string }> = [
   { key: 'ADMIN_EMAIL', kind: 'bootstrap', reason: '최초 1회' },
   { key: 'ADMIN_PASSWORD', kind: 'bootstrap', reason: '최초 1회' },
-  { key: 'BOOKMOA_DB_HOST', kind: 'optional-off', reason: '선택 연동, 운영 미사용' },
-  { key: 'BOOKMOA_DB_NAME', kind: 'optional-off', reason: '선택 연동, 운영 미사용' },
-  { key: 'BOOKMOA_DB_PASSWORD', kind: 'optional-off', reason: '선택 연동, 운영 미사용' },
-  { key: 'BOOKMOA_DB_PORT', kind: 'optional-off', reason: '선택 연동, 운영 미사용' },
-  { key: 'BOOKMOA_DB_USER', kind: 'optional-off', reason: '선택 연동, 운영 미사용' },
   { key: 'FONT_PROXY_ALLOWED_HOSTS', kind: 'hold', reason: '운영 확인 후 결정' },
   { key: 'JWT_EXPIRES_IN', kind: 'code-default', reason: '코드 기본값으로 운영' },
   { key: 'LOG_LEVEL', kind: 'code-default', reason: '코드 기본값으로 운영' },

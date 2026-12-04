@@ -1,4 +1,4 @@
-import { Module, DynamicModule } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -30,18 +30,6 @@ import { StaffEditDataModule } from './staff-edit-data/staff-edit-data.module';
 import { PayloadTooLargeFilter } from './common/filters/payload-too-large.filter';
 import { redactUrlTokens } from './common/helpers/url-redact.helper';
 import { resolveDevLogTransport } from './config/dev-log-transport';
-
-// Bookmoa 모듈 조건부 로드 (BOOKMOA_DB_PASSWORD가 설정된 경우에만)
-const conditionalModules: DynamicModule[] = [];
-if (process.env.BOOKMOA_DB_PASSWORD) {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { BookmoaModule } = require('./bookmoa/bookmoa.module');
-  conditionalModules.push(BookmoaModule);
-  // pino logger는 모듈 로드 시점에 아직 초기화 전이라 console로 emit (1회성 startup info)
-  console.log('[AppModule] Bookmoa integration enabled');
-} else {
-  console.log('[AppModule] Bookmoa integration disabled (BOOKMOA_DB_PASSWORD not set)');
-}
 
 @Module({
   imports: [
@@ -180,8 +168,6 @@ if (process.env.BOOKMOA_DB_PASSWORD) {
     // Storige 관리자 편집데이터 관리 (/api/admin/edit-data/* — 2026-09-29, 관리자 전용)
     StaffEditDataModule,
 
-    // Bookmoa integration (conditionally loaded)
-    ...conditionalModules,
   ],
   controllers: [],
   providers: [
