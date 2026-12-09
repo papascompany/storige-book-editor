@@ -1440,6 +1440,17 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
     // 손을 뗄 때(touchend → mouseup) 끌지 않았으면 연다. 채워진 틀은 선택만 하고,
     // 교체·사진 맞춤은 객체 버튼 줄에서 고른다(탭할 때마다 창이 떠 버튼 줄을 가리지 않게).
     let touchStart: { x: number; y: number } | null = null
+    // 사진인화 사진틀(고정 틀, 2026-12-09): 사진이 든 틀은 탭·클릭하면 바로 틀 안 사진 편집(이동·확대)으로 들어간다.
+    // 교체는 버튼 줄 「사진 교체」. 틀이 고정이라 누른 채 끌어도 틀은 움직이지 않는다.
+    const tapEditsPhoto = () => (frame as { __keepFrame?: boolean }).__keepFrame === true && isFilled()
+    const enterPhotoEdit = () => {
+      const plugin = useAppStore.getState().getPlugin?.('FrameInteractionPlugin') as
+        | { enterAdjust?: (f: FabricObject) => boolean }
+        | undefined
+      plugin?.enterAdjust?.(frame)
+    }
+    // 마우스로 채워진 사진인화 틀을 눌렀는지(눌린 지점 — 좌표를 못 읽으면 거리 판정 생략)
+    let mouseStart: { x: number; y: number } | 'unknown' | null = null
     frame.on('mousedown', (opt?: { e?: Event }) => {
       const ev = opt?.e
       if (isTouchLikeEvent(ev)) {
@@ -1447,15 +1458,32 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
         removeOverlay()
         return
       }
+      if (tapEditsPhoto()) {
+        mouseStart = eventClientPoint(ev) ?? 'unknown'
+        return
+      }
       void openFramePicker()
     })
     frame.on('mouseup', (opt?: { e?: Event }) => {
+      const ev = opt?.e
+      if (!isTouchLikeEvent(ev)) {
+        const startM = mouseStart
+        mouseStart = null
+        if (!startM || !tapEditsPhoto()) return
+        const endM = eventClientPoint(ev)
+        if (startM !== 'unknown' && endM && Math.hypot(endM.x - startM.x, endM.y - startM.y) > TAP_MOVE_TOLERANCE_PX) return
+        enterPhotoEdit()
+        return
+      }
       const start = touchStart
       touchStart = null
-      const ev = opt?.e
-      if (!start || !isTouchLikeEvent(ev)) return
+      if (!start) return
       const end = eventClientPoint(ev)
       if (!end || Math.hypot(end.x - start.x, end.y - start.y) > TAP_MOVE_TOLERANCE_PX) return
+      if (tapEditsPhoto()) {
+        enterPhotoEdit()
+        return
+      }
       if (isFilled()) return
       void openFramePicker()
     })

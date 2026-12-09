@@ -70,6 +70,13 @@ class FrameInteractionPlugin extends PluginBase {
     canvas.on('mouse:dblclick', this._boundDblClick)
     canvas.on('mouse:down', this._boundMouseDown)
     canvas.on('selection:cleared', this._boundSelectionCleared)
+    // WorkspacePlugin 이 휠·핀치를 페이지 확대 대신 사진 확대로 넘길 수 있게 캔버스에 위임 객체를 둔다(플러그인 간 직접 참조 없음)
+    ;(canvas as unknown as { __frameAdjust?: unknown }).__frameAdjust = {
+      // 사진인화 사진틀(__keepFrame)을 편집할 때만 — 그 밖의 상품(포토북 등) 사진 맞춤은 종전 휠·핀치(페이지 확대) 그대로
+      isActive: () => this._isKeepFrameAdjust(),
+      zoomBy: (ratio: number) => this.zoomAdjustBy(ratio),
+      commit: () => this._commitAdjustZoom(),
+    }
   }
 
   get hotkeys(): CanvasHotkey[] {
@@ -112,6 +119,9 @@ class FrameInteractionPlugin extends PluginBase {
   // ── 그룹 동기화 (기본 모드: 프레임 변형 → 사진+마스크 동반) ──────────
 
   private _onTransform(e: fabric.IEvent) {
+    // 틀 안 사진 편집(2026-12-09): 끌어서 옮길 때 사진이 틀(창)을 벗어나지 않게 보정.
+    // 리스너를 새로 달지 않고 기존 object:moving 처리에 둔다(SmartGuides→FrameInteraction 리스너 순서 계약).
+    if ((e as { transform?: { action?: string } }).transform?.action !== 'scale') this._onAdjustMoving(e)
     const frame = e.target as fabric.Object | undefined
     if (!frame) return
     // adjust 모드의 프레임은 evented=false 라 여기 들어오지 않지만 방어적으로 skip.
@@ -267,6 +277,120 @@ class FrameInteractionPlugin extends PluginBase {
     }
   }
 
+  // ── 틀 안 사진 확대·축소(2026-12-09) — 휠·핀치(WorkspacePlugin 위임)·슬라이더 ──
+
+  /** 사진을 덮을 창(사진 clipPath, 없으면 프레임)의 중심·크기(캔버스 좌표, 회전 없음 가정) */
+  private _adjustWindow(frame: fabric.Object, fore: AnyObj): { cx: number; cy: number; w: number; h: number } {
+    const cp = fore.clipPath as fabric.Object | undefined
+    const box = cp && (cp as AnyObj).absolutePositioned ? cp : frame
+    const c = box.getCenterPoint()
+    return { cx: c.x, cy: c.y, w: box.getScaledWidth(), h: box.getScaledHeight() }
+  }
+
+  /** 사진이 창을 다 덮는 최소 배율(scaleX 기준) */
+  private _coverScale(frame: fabric.Object, fore: AnyObj): number {
+    const win = this._adjustWindow(frame, fore)
+    const w = Number(fore.width) || 0
+    const h = Number(fore.height) || 0
+    if (!(w > 0) || !(h > 0)) return Number(fore.scaleX) || 1
+    const sx = Number(fore.scaleX) || 1
+    const sy = Number(fore.scaleY) || sx
+    // 가로·세로 비를 유지한 채(scaleY/scaleX 고정) 두 변이 모두 창 이상이 되는 scaleX
+    return Math.max(win.w / w, (win.h / h) * (sx / sy))
+  }
+
+  /** 사진 중심을 창을 벗어나지 않는 범위로 보정(회전된 틀·사진은 건너뜀) */
+  private _clampToWindow(frame: fabric.Object, fore: AnyObj): void {
+    if ((frame.angle ?? 0) % 360 !== 0 || (Number(fore.angle) || 0) % 360 !== 0) return
+    const win = this._adjustWindow(frame, fore)
+    const fw = (fore as fabric.Object).getScaledWidth()
+    const fh = (fore as fabric.Object).getScaledHeight()
+    const c = (fore as fabric.Object).getCenterPoint()
+    const dx = Math.max(0, (fw - win.w) / 2)
+    const dy = Math.max(0, (fh - win.h) / 2)
+    const nx = Math.min(win.cx + dx, Math.max(win.cx - dx, c.x))
+    const ny = Math.min(win.cy + dy, Math.max(win.cy - dy, c.y))
+    if (nx !== c.x || ny !== c.y) {
+      ;(fore as fabric.Object).setPositionByOrigin(new fabric.Point(nx, ny), 'center', 'center')
+    }
+  }
+
+  private _adjustPair(): { frame: fabric.Object; fore: AnyObj } | null {
+    if (!this._adjustFrameId) return null
+    const frame = this._canvas.getObjects().find((o) => (o as AnyObj).id === this._adjustFrameId)
+    const fore = frame ? this._findFore(frame) : undefined
+    return frame && fore ? { frame, fore } : null
+  }
+
+  /** 편집 중인 틀이 사진인화 고정 틀(__keepFrame)인가 */
+  private _isKeepFrameAdjust(): boolean {
+    const pair = this._adjustPair()
+    return !!pair && (pair.frame as AnyObj).__keepFrame === true
+  }
+
+  private _onAdjustMoving(e: fabric.IEvent) {
+    const pair = this._adjustPair()
+    if (!pair || (pair.frame as AnyObj).__keepFrame !== true) return
+    if (e.target !== (pair.fore as unknown as fabric.Object)) return
+    this._clampToWindow(pair.frame, pair.fore)
+  }
+
+  /** 확대 배율 비(1 = 그대로). 창 중심을 기준으로 확대하고 최소(창을 덮음)~최대(최소의 8배) 사이로 묶는다 */
+  zoomAdjustBy(ratio: number): boolean {
+    const pair = this._adjustPair()
+    if (!pair || !Number.isFinite(ratio) || ratio <= 0) return false
+    const { frame, fore } = pair
+    const fo = fore as unknown as fabric.Object
+    const oldSx = Number(fore.scaleX) || 1
+    const oldSy = Number(fore.scaleY) || oldSx
+    const min = this._coverScale(frame, fore)
+    const max = min * FrameInteractionPlugin.MAX_ZOOM
+    const nextSx = Math.min(max, Math.max(min, oldSx * ratio))
+    const k = nextSx / oldSx
+    if (k === 1) return false
+    const win = this._adjustWindow(frame, fore)
+    const c = fo.getCenterPoint()
+    fo.set({ scaleX: nextSx, scaleY: oldSy * k })
+    fo.setPositionByOrigin(new fabric.Point(win.cx + (c.x - win.cx) * k, win.cy + (c.y - win.cy) * k), 'center', 'center')
+    this._clampToWindow(frame, fore)
+    fo.setCoords()
+    this._canvas.requestRenderAll()
+    this._zoomDirty = true
+    return true
+  }
+
+  /** 슬라이더용 — 현재 배율을 최소 대비 비(1~MAX_ZOOM)로. 편집 중이 아니면 null */
+  getAdjustZoom(): { value: number; min: number; max: number } | null {
+    const pair = this._adjustPair()
+    if (!pair) return null
+    const min = this._coverScale(pair.frame, pair.fore)
+    const value = (Number(pair.fore.scaleX) || 1) / min
+    return { value: Math.max(1, Math.min(FrameInteractionPlugin.MAX_ZOOM, value)), min: 1, max: FrameInteractionPlugin.MAX_ZOOM }
+  }
+
+  /** 슬라이더용 — 최소 대비 비로 배율을 정한다 */
+  setAdjustZoom(value: number): boolean {
+    const cur = this.getAdjustZoom()
+    if (!cur || !Number.isFinite(value) || value <= 0) return false
+    return this.zoomAdjustBy(value / cur.value)
+  }
+
+  /** 확대 조작이 끝났을 때 1회 — 저장·되돌리기 기록(object:modified) */
+  private _commitAdjustZoom(): void {
+    if (!this._zoomDirty) return
+    this._zoomDirty = false
+    const pair = this._adjustPair()
+    if (pair) this._canvas.fire('object:modified', { target: pair.fore as unknown as fabric.Object })
+  }
+
+  private _zoomDirty = false
+  static readonly MAX_ZOOM = 8
+
+  /** 편집 중인 사진의 틀 */
+  getAdjustFrame(): fabric.Object | null {
+    return this._adjustPair()?.frame ?? null
+  }
+
   private _enterAdjust(frame: fabric.Object) {
     const fore = this._findFore(frame)
     if (!fore) return
@@ -284,7 +408,9 @@ class FrameInteractionPlugin extends PluginBase {
     }
     ;(frame as AnyObj).__frameAdjustPrevEvented = frame.evented
 
-    fore.set({ selectable: true, evented: true, hasControls: true })
+    // 사진인화 고정 틀(__keepFrame)은 핸들 없이 끌기·휠·핀치·슬라이더로만 — 핸들로 줄여 창이 비는 것 방지(2026-12-09)
+    const keepFrame = (frame as AnyObj).__keepFrame === true
+    fore.set({ selectable: true, evented: true, hasControls: !keepFrame })
     fore.setCoords()
     frame.set({ evented: false })
     this._canvas.setActiveObject(fore)
@@ -307,6 +433,7 @@ class FrameInteractionPlugin extends PluginBase {
    */
   private _exitAdjust(reselectFrame = true) {
     if (!this._adjustFrameId) return
+    this._commitAdjustZoom()
     const fid = this._adjustFrameId
     const frame = this._canvas.getObjects().find((o) => (o as AnyObj).id === fid)
     const fore = frame ? this._findFore(frame) : undefined
@@ -375,6 +502,7 @@ class FrameInteractionPlugin extends PluginBase {
     c.off('mouse:dblclick', this._boundDblClick)
     c.off('mouse:down', this._boundMouseDown)
     c.off('selection:cleared', this._boundSelectionCleared)
+    delete (c as unknown as { __frameAdjust?: unknown }).__frameAdjust
     if (this._boundKeyDown) {
       window.removeEventListener('keydown', this._boundKeyDown)
       this._boundKeyDown = null

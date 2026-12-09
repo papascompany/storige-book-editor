@@ -116,6 +116,8 @@ interface BarState extends BarPlacement {
   showDelete: boolean
   /** 삭제가 틀이 아니라 사진만 지우는가(사진인화 사진틀) — 버튼 이름 「사진 삭제」 */
   deletePhotoOnly: boolean
+  /** 사진인화 틀 안 사진 편집 중 확대 배율(최소 대비 1~8) — 슬라이더. 그 밖에는 null */
+  zoom: number | null
   adjust: AdjustAction
   photo: PhotoAction
 }
@@ -195,15 +197,27 @@ export default function ObjectActionBar() {
     // 채워진 틀이면 「사진 삭제」로 보인다(ObjectPlugin.del 이 틀을 남김). 복제는 CopyPlugin 이 막는다.
     const keepFrame = !editMode && selection.length === 1 && (selection[0] as { __keepFrame?: boolean }).__keepFrame === true
     if (keepFrame) showDelete = showDelete && adjust === 'enter'
+    // 사진인화 틀 안 사진 편집 중(탭으로 진입): 확대 슬라이더·「사진 교체」·「사진 삭제」·「완료」 — 틀 기준으로 띄운다
+    const adjustFrame =
+      adjust === 'exit' && framePlugin && typeof framePlugin.getAdjustFrame === 'function'
+        ? (framePlugin.getAdjustFrame() as (fabric.Object & { __keepFrame?: boolean; _openFramePicker?: () => unknown }) | null)
+        : null
+    const keepAdjust = !editMode && adjustFrame?.__keepFrame === true
+    let zoom: number | null = null
     if (adjust === 'exit') {
-      // adjust 중엔 사진만 다룬다 — 복제·삭제는 숨기고 「완료」만
+      // adjust 중엔 사진만 다룬다 — 복제·삭제는 숨기고 「완료」만(사진인화 틀은 아래 예외)
       showClone = false
       showDelete = false
+    }
+    if (keepAdjust && framePlugin) {
+      showDelete = true
+      if (typeof adjustFrame?._openFramePicker === 'function') photo = 'replace'
+      zoom = framePlugin.getAdjustZoom?.()?.value ?? null
     }
     if (!showClone && !showDelete && !adjust && !photo) return null
 
     // ── 위치: 선택(단일/ActiveSelection) 경계 상단 중앙 → 컨테이너 좌표로 변환 + clamp ──
-    const active = canvas.getActiveObject?.() ?? selection[0]
+    const active = (keepAdjust ? adjustFrame : null) ?? canvas.getActiveObject?.() ?? selection[0]
     if (!active || typeof active.getBoundingRect !== 'function') return null
     // getBoundingRect() 기본 호출 = viewport 반영 화면 좌표 (canvas 요소 기준)
     const rect = active.getBoundingRect()
@@ -227,7 +241,7 @@ export default function ObjectActionBar() {
     const rawY = offsetY + rect.top - BAR_GAP_PX
     const { x, y } = clampBarPosition(rawX, rawY, containerW, containerH, estBarWidth, estBarHeight)
 
-    return { x: Math.round(x), y: Math.round(y), showClone, showDelete, adjust, photo, deletePhotoOnly: keepFrame }
+    return { x: Math.round(x), y: Math.round(y), showClone, showDelete, adjust, photo, deletePhotoOnly: keepFrame || keepAdjust, zoom }
   }, [canvas, editMode, getPlugin, estBarWidth, estBarHeight])
 
   useEffect(() => {
@@ -256,6 +270,7 @@ export default function ObjectActionBar() {
           prev.showClone === next.showClone &&
           prev.showDelete === next.showDelete &&
           prev.deletePhotoOnly === next.deletePhotoOnly &&
+          prev.zoom === next.zoom &&
           prev.adjust === next.adjust &&
           prev.photo === next.photo
         ) {
@@ -308,16 +323,38 @@ export default function ObjectActionBar() {
     // 진입·종료가 선택을 바꾸면 selection·after:render 구독이 바를 다시 계산한다
   }, [getPlugin, canvas])
 
+  /** 사진인화 틀 안 사진 편집 중이면 그 틀(편집을 끝내고 틀을 다시 선택한 뒤 돌려준다) */
+  const leaveKeepFrameAdjust = useCallback((): FramePickerHost | null => {
+    const framePlugin = getPlugin<FrameInteractionPlugin>('FrameInteractionPlugin')
+    if (!framePlugin?.isAdjusting?.()) return null
+    const frame = framePlugin.getAdjustFrame?.() as (FramePickerHost & { __keepFrame?: boolean }) | null
+    if (!frame || frame.__keepFrame !== true) return null
+    framePlugin.exitAdjust()
+    return frame
+  }, [getPlugin])
+
   // 파일 창은 이 클릭 처리 안에서 바로 연다(iOS 사파리 사용자 동작 규칙)
   const handlePhoto = useCallback(() => {
-    const target = canvas?.getActiveObject?.() as FramePickerHost | null | undefined
+    const target = (leaveKeepFrameAdjust() ?? canvas?.getActiveObject?.()) as FramePickerHost | null | undefined
     void target?._openFramePicker?.()
-  }, [canvas])
+  }, [canvas, leaveKeepFrameAdjust])
 
   const handleDelete = useCallback(() => {
+    // 사진인화 틀 안 사진 편집 중이면 편집을 끝내 틀을 다시 고른 뒤 같은 확인 경로(사진만 삭제)
+    leaveKeepFrameAdjust()
     // 기존 경로 재사용: 삭제 확인 모달 → ObjectPlugin.del() (삭제잠금·fillImage 가드 내장)
     requestDeleteSelection()
-  }, [requestDeleteSelection])
+  }, [requestDeleteSelection, leaveKeepFrameAdjust])
+
+  const handleZoom = useCallback(
+    (value: number) => {
+      getPlugin<FrameInteractionPlugin>('FrameInteractionPlugin')?.setAdjustZoom?.(value)
+    },
+    [getPlugin],
+  )
+  const commitZoom = useCallback(() => {
+    ;(canvas as unknown as { __frameAdjust?: { commit?: () => void } } | null)?.__frameAdjust?.commit?.()
+  }, [canvas])
 
   if (!ENABLE_OBJECT_ACTION_BAR || !ready || !canvas || !bar) return null
 
@@ -356,6 +393,24 @@ export default function ObjectActionBar() {
             <Move className={isCoarse ? 'h-5 w-5' : 'h-4 w-4'} />
             <span>사진 맞춤</span>
           </button>
+        )}
+        {bar.zoom !== null && (
+          <label className={`flex items-center gap-1 px-1 ${isCoarse ? 'h-11' : 'h-8'}`}>
+            <span className="sr-only">사진 확대</span>
+            <input
+              type="range"
+              aria-label="사진 확대"
+              min={1}
+              max={8}
+              step={0.05}
+              value={bar.zoom}
+              onChange={(e) => handleZoom(Number(e.target.value))}
+              onPointerUp={commitZoom}
+              onKeyUp={commitZoom}
+              onBlur={commitZoom}
+              className={isCoarse ? 'w-28 h-11 accent-editor-accent' : 'w-24 accent-editor-accent'}
+            />
+          </label>
         )}
         {bar.adjust === 'exit' && (
           <button

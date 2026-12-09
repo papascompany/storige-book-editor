@@ -136,3 +136,47 @@ export async function seedPhotoPrintCanvas(canvasIndex: number): Promise<boolean
   await rehydratePhotoPrint(editor, canvas, canvasIndex)
   return true
 }
+
+/** 사용자 객체가 하나도 없는 캔버스(workspace·가이드 같은 내보내기 제외 객체만)인가 */
+function isBlankCanvas(canvas: fabric.Canvas): boolean {
+  return !(canvas.getObjects() as Array<fabric.Object & SeedObject & { excludeFromExport?: boolean }>).some(
+    (o) => o.id !== 'workspace' && o.excludeFromExport !== true,
+  )
+}
+
+/** 템플릿 canvasData 에 사진틀이 있는가 */
+function templateHasFrame(raw: LinkedPrintTemplate['canvasData'] | string | undefined): boolean {
+  const data = parseCanvasData(raw)
+  const objects = (data?.objects ?? []) as Array<{ extensionType?: unknown }>
+  return objects.some((o) => o?.extensionType === 'frame')
+}
+
+/**
+ * 지워진 사진틀 복구(2026-12-09) — 사진인화 세션을 연 직후, 사진틀이 지워져 빈 페이지(workspace 만)가 된 캔버스를
+ * 그 페이지의 템플릿(refs[k % refs.length])으로 다시 시드한다(페이지 추가와 같은 seedPhotoPrintCanvas 경로).
+ * 1단계 이전에는 사진이 든 틀의 휴지통이 틀까지 지웠다(운영 f3326aa6). 사용자 객체가 남은 페이지·사진틀이 없는
+ * 템플릿 페이지(자유 뒷면 등)·템플릿 편집(editMode)은 건드리지 않는다. 저장은 다음 편집 때 함께 된다(무편집 자동저장 규칙).
+ * @returns 복구한 캔버스 번호
+ */
+export async function restoreMissingPhotoPrintFrames(): Promise<number[]> {
+  const settings = useSettingsStore.getState()
+  if (!isPhotoPrintProfile(settings.productProfile)) return []
+  if (settings.currentSettings.editMode) return []
+  const refs = settings.linkedPrintTemplates
+  if (refs.length === 0) return []
+  const { allCanvas, allEditors } = useAppStore.getState()
+  const restored: number[] = []
+  for (let k = 0; k < allCanvas.length; k += 1) {
+    const canvas = allCanvas[k]
+    if (!canvas || !isBlankCanvas(canvas)) continue
+    if (!templateHasFrame(refs[k % refs.length]?.canvasData)) continue
+    if (await seedPhotoPrintCanvas(k)) {
+      allEditors[k]?.emit('restoreGuideElements')
+      restored.push(k)
+    }
+  }
+  if (restored.length > 0) {
+    console.warn(`[photoPrintSeed] 지워진 사진틀 복구 — 캔버스 ${restored.join(',')}`)
+  }
+  return restored
+}

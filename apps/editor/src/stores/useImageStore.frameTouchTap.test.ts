@@ -130,6 +130,45 @@ describe('사진틀 터치 탭', () => {
     })
   })
 
+  describe('사진인화 채워진 틀 탭·클릭 → 사진 편집(2026-12-09)', () => {
+    const wirePlugin = () => {
+      const enterAdjust = vi.fn(() => true)
+      useAppStore.setState({ getPlugin: (n: string) => (n === 'FrameInteractionPlugin' ? { enterAdjust } : undefined) } as never)
+      return enterAdjust
+    }
+
+    it('터치 탭이면 사진 편집으로 들어가고 파일 창은 열지 않는다', async () => {
+      useSettingsStore.getState().setProductProfile(photoProfile)
+      const enterAdjust = wirePlugin()
+      const { fire, frame } = setup([{ extensionType: 'fillImage', parentLayerId: 'f1' }])
+      await fire('mousedown', touch('touchstart', 10, 10))
+      await fire('mouseup', touch('touchend', 11, 10))
+      expect(enterAdjust).toHaveBeenCalledWith(frame)
+      expect(selectFiles).not.toHaveBeenCalled()
+    })
+
+    it('마우스 클릭도 사진 편집(교체 창은 버튼 줄로), 끌면 들어가지 않는다', async () => {
+      useSettingsStore.getState().setProductProfile(photoProfile)
+      const enterAdjust = wirePlugin()
+      const { fire } = setup([{ extensionType: 'fillImage', parentLayerId: 'f1' }])
+      await fire('mousedown', { type: 'mousedown', clientX: 10, clientY: 10 })
+      await fire('mouseup', { type: 'mouseup', clientX: 10, clientY: 10 })
+      expect(enterAdjust).toHaveBeenCalledTimes(1)
+      expect(selectFiles).not.toHaveBeenCalled()
+      await fire('mousedown', { type: 'mousedown', clientX: 10, clientY: 10 })
+      await fire('mouseup', { type: 'mouseup', clientX: 90, clientY: 10 })
+      expect(enterAdjust).toHaveBeenCalledTimes(1)
+    })
+
+    it('사진인화가 아닌 세트의 채워진 틀 클릭은 종전대로 파일 창', async () => {
+      const enterAdjust = wirePlugin()
+      const { fire } = setup([{ extensionType: 'fillImage', parentLayerId: 'f1' }])
+      await fire('mousedown', { type: 'mousedown', clientX: 10, clientY: 10 })
+      expect(selectFiles).toHaveBeenCalledTimes(1)
+      expect(enterAdjust).not.toHaveBeenCalled()
+    })
+  })
+
   describe('사진인화 빈 틀 여러 장 선택(2026-12-09)', () => {
     const fileOf = (n: string) => new File([new Uint8Array([1])], n, { type: 'image/jpeg' })
     const optsOf = (i = 0) => (selectFiles.mock.calls[i] as unknown as [{ multiple?: boolean }])[0]
@@ -145,7 +184,8 @@ describe('사진틀 터치 탭', () => {
     it('채워진 틀(교체)과 사진인화가 아닌 세트는 1장', async () => {
       useSettingsStore.getState().setProductProfile(photoProfile)
       const filled = setup([{ extensionType: 'fillImage', parentLayerId: 'f1' }])
-      await filled.fire('mousedown', { type: 'mousedown', clientX: 10, clientY: 10 })
+      // 채워진 사진인화 틀의 클릭은 사진 편집으로 가므로, 교체는 버튼 줄 경로(_openFramePicker)로 연다
+      await (filled.frame as unknown as { _openFramePicker: () => Promise<boolean> })._openFramePicker()
       expect(optsOf(0).multiple).toBe(false)
       useSettingsStore.getState().setProductProfile(null)
       const plain = setup()

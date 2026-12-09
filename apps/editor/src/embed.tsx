@@ -78,6 +78,7 @@ import {
   photoPrintSessionMetadataFields,
   restorePhotoPrintSessionItems,
 } from './utils/photoPrintRehydrateAll'
+import { restoreMissingPhotoPrintFrames } from './utils/photoPrintSeed'
 import type { ApiError } from './api/client'
 // './api' 가 아닌 './api/client' 에서 직접 가져온다 — 테스트 하네스가 './api' 를 통째로 mock 한다.
 import { parseApiError } from './api/client'
@@ -1978,6 +1979,8 @@ function EmbeddedEditor({
             }
             loadProfile.mark('restore:done', { pages: saved.length })
             console.log('[EmbeddedEditor] Multi-page canvasData restored:', saved.length, 'pages')
+            // 사진인화: 사진틀이 지워져 빈 페이지가 된 캔버스를 템플릿 틀로 복구(2026-12-09, 사진인화·고객 화면만)
+            await restoreMissingPhotoPrintFrames()
           } else if (!Array.isArray(saved) && fabricCanvas) {
             // 단일 캔버스 (legacy 및 cover 전용 세션)
             await core.loadFromJSON(fabricCanvas, saved)

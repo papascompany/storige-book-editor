@@ -10,6 +10,25 @@ import { connectWorkspacePlugin } from '../utils/history'
 import { dlog } from '../utils/debugLog'
 import { resolveFitArea, resolveFitRatio } from '../utils/fitArea'
 
+/** FrameInteractionPlugin 이 캔버스에 둔 틀 안 사진 편집 위임(2026-12-09) */
+interface FrameAdjustDelegate {
+  isActive: () => boolean
+  zoomBy: (ratio: number) => boolean
+  commit: () => void
+}
+
+function frameAdjustDelegate(canvas: fabric.Canvas | null | undefined): FrameAdjustDelegate | null {
+  const d = (canvas as unknown as { __frameAdjust?: FrameAdjustDelegate } | null)?.__frameAdjust
+  return d && typeof d.isActive === 'function' ? d : null
+}
+
+/** 사진 편집 중이면 위임 객체, 아니면 null */
+function frameAdjustOf(canvas: fabric.Canvas | null | undefined): FrameAdjustDelegate | null {
+  const d = frameAdjustDelegate(canvas)
+  return d && d.isActive() ? d : null
+}
+
+
 const _defaultZoomRatio = 0.8
 
 type WorkspacePluginOptions = PluginOption & CanvasSettings
@@ -54,6 +73,8 @@ class WorkspacePlugin extends PluginBase {
   private _boundPinchMove: ((e: PointerEvent) => void) | null = null
   private _boundPinchUp: ((e: PointerEvent) => void) | null = null
   private _pinchPointers: Map<number, { x: number; y: number }> = new Map()
+  /** 틀 안 사진 편집 중 핀치(사진 확대) 상태 — 페이지 확대 핀치와 별도(2026-12-09) */
+  private _frameAdjustPinch: { lastDist: number; prevSkipTargetFind: boolean } | null = null
   private _pinchState: {
     startDist: number
     startZoom: number
@@ -1029,8 +1050,27 @@ class WorkspacePlugin extends PluginBase {
       }
     }, 300)
 
+    // 휠 확대가 멈춘 뒤 1회 저장 기록(사진 편집 중)
+    let commitTimer: ReturnType<typeof setTimeout> | null = null
+    const commitFrameAdjustDebounced = () => {
+      if (commitTimer) clearTimeout(commitTimer)
+      commitTimer = setTimeout(() => {
+        commitTimer = null
+        frameAdjustDelegate(vm._canvas)?.commit()
+      }, 300)
+    }
+
     // mouse:wheel 핸들러 참조 저장
     this._boundMouseWheel = function (this: fabric.Canvas, opt: IEvent<WheelEvent>) {
+      // 틀 안 사진 편집 중(FrameInteractionPlugin 위임, 2026-12-09): 휠은 페이지가 아니라 사진을 확대·축소한다
+      const frameAdjust = frameAdjustOf(vm._canvas)
+      if (frameAdjust) {
+        frameAdjust.zoomBy(0.999 ** opt.e.deltaY)
+        opt.e.preventDefault()
+        opt.e.stopPropagation()
+        commitFrameAdjustDebounced()
+        return
+      }
       // 줌 시작 시 clipPath 일시 제거
       if (!isZooming) {
         isZooming = true
@@ -1097,6 +1137,14 @@ class WorkspacePlugin extends PluginBase {
       // 핀치 시작 — 첫 손가락으로 시작된 fabric 변형(드래그/스케일) 즉시 중단
       const canvasAny = vm._canvas as unknown as { _currentTransform?: unknown }
       if (canvasAny._currentTransform) canvasAny._currentTransform = undefined
+
+      // 틀 안 사진 편집 중: 선택을 유지하고(해제하면 편집이 끝남) 핀치를 사진 확대로 넘긴다
+      if (frameAdjustOf(vm._canvas)) {
+        const { dist } = midAndDist()
+        vm._frameAdjustPinch = { lastDist: dist, prevSkipTargetFind: vm._canvas.skipTargetFind === true }
+        vm._canvas.skipTargetFind = true
+        return
+      }
       vm._canvas.discardActiveObject()
 
       const { dist, mid } = midAndDist()
@@ -1120,6 +1168,14 @@ class WorkspacePlugin extends PluginBase {
     this._boundPinchMove = (e: PointerEvent) => {
       if (!vm._pinchPointers.has(e.pointerId)) return
       vm._pinchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (vm._frameAdjustPinch && vm._pinchPointers.size === 2) {
+        e.preventDefault()
+        const { dist } = midAndDist()
+        const last = vm._frameAdjustPinch.lastDist
+        if (last > 0 && dist > 0) frameAdjustOf(vm._canvas)?.zoomBy(dist / last)
+        vm._frameAdjustPinch.lastDist = dist
+        return
+      }
       if (vm._pinchPointers.size !== 2 || !vm._pinchState) return
       if (vm._pinchState.startDist <= 0) return
       e.preventDefault()
@@ -1149,6 +1205,12 @@ class WorkspacePlugin extends PluginBase {
 
     this._boundPinchUp = (e: PointerEvent) => {
       if (!vm._pinchPointers.delete(e.pointerId)) return
+      if (vm._frameAdjustPinch && vm._pinchPointers.size < 2) {
+        vm._canvas.skipTargetFind = vm._frameAdjustPinch.prevSkipTargetFind
+        vm._frameAdjustPinch = null
+        frameAdjustDelegate(vm._canvas)?.commit()
+        return
+      }
       if (vm._pinchPointers.size < 2 && vm._pinchState) {
         vm._canvas.selection = vm._pinchState.prevSelection
         vm._canvas.skipTargetFind = vm._pinchState.prevSkipTargetFind

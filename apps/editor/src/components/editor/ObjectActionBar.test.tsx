@@ -452,3 +452,51 @@ describe('ObjectActionBar — 사진인화 사진틀 「사진 삭제」', () =>
     expect(screen.getByLabelText('사진 넣기')).toBeTruthy()
   })
 })
+
+// -- ⑧ 사진인화 틀 안 사진 편집 중 버튼 줄(2026-12-09) ------------------------
+
+describe('ObjectActionBar — 사진인화 사진 편집 중', () => {
+  function adjustingPlugin(frame: FakeObj) {
+    return {
+      canAdjust: () => false,
+      isAdjusting: () => true,
+      enterAdjust: vi.fn(),
+      exitAdjust: vi.fn(),
+      getAdjustFrame: () => frame,
+      getAdjustZoom: () => ({ value: 2, min: 1, max: 8 }),
+      setAdjustZoom: vi.fn(() => true),
+    }
+  }
+
+  it('확대 슬라이더·사진 교체·사진 삭제·완료가 보이고, 슬라이더는 setAdjustZoom', () => {
+    const open = vi.fn(async () => true)
+    const frame = makeObj({ id: 'frame-1', __keepFrame: true, _openFramePicker: open } as Partial<FakeObj>)
+    const fp = adjustingPlugin(frame)
+    fakeFramePlugin = fp
+    wire([makeObj({ id: 'photo-1' })])
+    render(<ObjectActionBar />)
+    const slider = screen.getByLabelText('사진 확대') as HTMLInputElement
+    expect(Number(slider.value)).toBe(2)
+    fireEvent.change(slider, { target: { value: '3' } })
+    expect(fp.setAdjustZoom).toHaveBeenCalledWith(3)
+    expect(screen.getByLabelText('사진 맞춤 완료')).toBeTruthy()
+    expect(screen.queryByLabelText('복제')).toBeNull()
+
+    fireEvent.click(screen.getByLabelText('사진 교체'))
+    expect(fp.exitAdjust).toHaveBeenCalledTimes(1)
+    expect(open).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByLabelText('사진 삭제'))
+    expect(fp.exitAdjust).toHaveBeenCalledTimes(2)
+    expect(requestDeleteSelection).toHaveBeenCalledTimes(1)
+  })
+
+  it('사진인화가 아닌 틀의 사진 맞춤 중에는 종전대로 「완료」만', () => {
+    fakeFramePlugin = adjustingPlugin(makeObj({ id: 'frame-1' }))
+    wire([makeObj({ id: 'photo-1' })])
+    render(<ObjectActionBar />)
+    expect(screen.queryByLabelText('사진 확대')).toBeNull()
+    expect(screen.queryByLabelText('사진 삭제')).toBeNull()
+    expect(screen.getByLabelText('사진 맞춤 완료')).toBeTruthy()
+  })
+})

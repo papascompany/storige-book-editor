@@ -16,7 +16,7 @@ vi.mock('@/utils/photoPrintRehydrate', async (importOriginal) => {
 import { mmToPxDisplay } from '@storige/canvas-core'
 import { useAppStore } from '@/stores/useAppStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
-import { initPhotoPrintSeededCanvas, lockSeededObjects, seedPhotoPrintCanvas } from './photoPrintSeed'
+import { initPhotoPrintSeededCanvas, lockSeededObjects, seedPhotoPrintCanvas, restoreMissingPhotoPrintFrames } from './photoPrintSeed'
 
 /**
  * 사진인화: 페이지 추가 시 캔버스 k 를 refs[k % refs.length] 로 시드(digital [앞, 뒤]) +
@@ -241,5 +241,47 @@ describe('initPhotoPrintSeededCanvas', () => {
     initPhotoPrintSeededCanvas(editor, canvas as never, 3, profile('per-photo-fixed-back') as never)
     expect(objects[1].props).toMatchObject({ movable: false })
     expect(applyObjectPermissions).toHaveBeenCalledWith(canvas, true)
+  })
+})
+
+describe('restoreMissingPhotoPrintFrames(2026-12-09 — 지워진 사진틀 복구)', () => {
+  function wireRestore(editMode = false) {
+    const loadJSON = vi.fn((_d: unknown, cb?: () => void) => { if (cb) cb() })
+    const emit = vi.fn()
+    const editor = { getPlugin: (n: string) => (n === 'ServicePlugin' ? { loadJSON } : undefined), emit }
+    const mkCanvas = (objs: FakeObj[]) => ({ getObjects: () => objs, requestRenderAll: vi.fn() })
+    const allCanvas = [
+      mkCanvas([obj('workspace'), obj('guide', { excludeFromExport: true } as Partial<FakeObj>)]), // 0: 틀이 지워진 빈 앞면 → 복구
+      mkCanvas([obj('workspace')]), // 1: 빈 뒷면이지만 템플릿에 틀 없음 → 그대로
+      mkCanvas([obj('workspace'), obj('text-1', { type: 'textbox' })]), // 2: 사용자 객체 남음 → 그대로
+      mkCanvas([obj('workspace'), obj('frame-9')]), // 3: 틀 있음 → 그대로
+    ]
+    useAppStore.setState({ allCanvas, allEditors: allCanvas.map(() => editor) } as never)
+    useSettingsStore.getState().setProductProfile(profile('per-photo-free-back'))
+    useSettingsStore.getState().setLinkedPrintTemplates([
+      { id: 't-front', canvasData: { objects: [{ id: 'workspace' }, { id: 'f', extensionType: 'frame' }] } },
+      { id: 't-back', canvasData: { objects: [{ id: 'workspace' }, { id: 'txt', type: 'textbox' }] } },
+    ])
+    useSettingsStore.setState((st) => ({
+      currentSettings: { ...st.currentSettings, editMode, size: { width: 102, height: 152, cutSize: 6, safeSize: 0 } },
+    }))
+    return { loadJSON, emit }
+  }
+
+  it('틀이 지워진 빈 페이지만 템플릿으로 다시 시드한다', async () => {
+    const { loadJSON, emit } = wireRestore()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(await restoreMissingPhotoPrintFrames()).toEqual([0])
+    expect(loadJSON).toHaveBeenCalledTimes(1)
+    expect(emit).toHaveBeenCalledWith('restoreGuideElements')
+  })
+
+  it('템플릿 편집(editMode)·사진인화가 아닌 세트는 건드리지 않는다', async () => {
+    const { loadJSON } = wireRestore(true)
+    expect(await restoreMissingPhotoPrintFrames()).toEqual([])
+    useSettingsStore.setState((st) => ({ currentSettings: { ...st.currentSettings, editMode: false } }))
+    useSettingsStore.getState().setProductProfile(null)
+    expect(await restoreMissingPhotoPrintFrames()).toEqual([])
+    expect(loadJSON).not.toHaveBeenCalled()
   })
 })
