@@ -26,6 +26,7 @@ import { parsePhotoExif } from '@/utils/photoAutofill'
 import { prepareTouchUpload, exifSourceOf, MAX_INPUT_BYTES, MOBILE_MAX_FILE_BYTES, type PrepareRejectReason } from '@/utils/mobileImagePrep'
 import { resolveAssetUrl } from '@/utils/resolveAssetUrl'
 import type { UploadedPhotoMeta } from '@/utils/photoPlacement'
+import { collectEmptyFrames } from '@/utils/photoPlacement'
 import { isPhotoPrintProfile } from '@/utils/productProfile'
 import { checkPhotoPrintUploadLimit } from '@/utils/photoPrintUpload'
 import { applyPhotoPrintForCanvas, resolvePhotoItemIndexForCanvas } from '@/utils/photoPrintRehydrate'
@@ -70,6 +71,9 @@ export async function prepareMobileUploadFile(file: File): Promise<File | null> 
   showToast(message, 'error', 5000)
   return null
 }
+
+/** 프로파일 세트 사진틀 채우기에서 업로드·불러오기가 실패했을 때 안내(2026-12-09 — base64 폴백 대신) */
+export const FRAME_PHOTO_UPLOAD_FAILED_MESSAGE = '사진을 올리지 못했습니다. 인터넷 연결을 확인하고 다시 넣어 주세요.'
 
 // ─── 사진인화 보조 — 프로파일 NULL 세트에서는 전부 no-op/바이트 동일 ───────────────
 
@@ -1076,12 +1080,12 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
       const loaded = await loadImageFromStorageUrl(meta.url, 'useImageStore.resolveFrameFillImage', file.name)
       if (loaded) return { image: loaded.image, takenAt: meta.takenAt, uploaded: true }
     } else {
-      console.warn('[useImageStore.resolveFrameFillImage] 사진 업로드 실패 — data URL 폴백:', file.name)
+      console.warn('[useImageStore.resolveFrameFillImage] 사진 업로드 실패:', file.name)
     }
-    const image = await core.fileToImage(canvas, file, imagePlugin)
-    if (!image) return undefined
-    const exif = await parsePhotoExif(exifSourceOf(file))
-    return { image: image as unknown as FabricObject, takenAt: exif.takenAt, uploaded: false }
+    // 프로파일 세트는 data URL(base64) 폴백을 쓰지 않는다(2026-12-09) — 장당 수 MB 의 base64 가 자동저장·로컬 백업·복원에
+    // 실려 휴대폰 메모리·요청 크기 문제를 만든다. 틀은 그대로 두고(기존 채움 유지) 다시 넣도록 안내한다.
+    showToast(FRAME_PHOTO_UPLOAD_FAILED_MESSAGE, 'error', 5000)
+    return undefined
   },
 
   fillImage: async (
@@ -1364,9 +1368,45 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
       // 클릭(파일선택 진입)·더블클릭(adjust 진입) 시 오버레이 즉시 제거 —
       // adjust 진입 후엔 frame.evented=false 라 mouseout 이 오지 않아 잔존할 수 있다.
       removeOverlay()
-      const selectedFiles = await selectFiles({ accept: 'image/*', multiple: false })
+      // 사진인화 세트의 빈 틀(2026-12-09): 여러 장을 한 번에 고르면 이 틀부터 고른 순서대로 빈 틀을 채운다
+      // (Canva 류 편집기의 일반 동작). 채워진 틀의 교체·그 밖의 세트는 종전대로 1장.
+      // ⚠️ selectFiles 는 첫 await 전에 동기로 불러야 한다(iOS 사용자 동작 요건).
+      const multiple = isPhotoPrintSession() && !isFilled()
+      const selectedFiles = await selectFiles({ accept: 'image/*', multiple })
       if (!selectedFiles || selectedFiles.length === 0) return false
-      return fillWithFiles(selectedFiles)
+      if (!multiple || selectedFiles.length === 1) return fillWithFiles(selectedFiles)
+      return fillFramesInOrder(Array.from(selectedFiles))
+    }
+
+    // 여러 장: 고른 순서대로 — 첫 장은 이 틀, 나머지는 모든 페이지의 빈 틀(페이지 순서·틀 추가 순서)에 하나씩.
+    // 한도(maxPhotos/maxMb)는 고른 묶음 전체로 한 번 판정한다. 빈 틀보다 많이 고르면 남은 장 수를 알린다.
+    const fillFramesInOrder = async (files: File[]): Promise<boolean> => {
+      const count = currentPhotoCountForLimit(get().uploaded, get().uploadedPhotoMeta)
+      if (!checkPhotoPrintUploadLimit(files, count)) return false
+      if (get().uploading) return false
+      set({ uploading: true })
+      try {
+        const first = await fillWithFiles([files[0]])
+        if (!first) return false
+        const editMode = !!useSettingsStore.getState().currentSettings.editMode
+        let placed = 1
+        let rest = files.slice(1)
+        for (const target of collectEmptyFrames(useAppStore.getState().allCanvas, { editMode })) {
+          if (rest.length === 0) break
+          const fill = (target.frame as { _fillFrameWithFiles?: (f: File[]) => Promise<boolean> })._fillFrameWithFiles
+          if (typeof fill !== 'function') continue
+          const ok = await fill([rest[0]])
+          if (!ok) break
+          placed += 1
+          rest = rest.slice(1)
+        }
+        if (rest.length > 0) {
+          showToast(`빈 사진 칸이 부족해 ${placed}장만 넣었습니다. 남은 ${rest.length}장은 칸을 늘린 뒤 다시 넣어 주세요.`, 'info', 5000)
+        }
+        return true
+      } finally {
+        set({ uploading: false })
+      }
     }
     frame._openFramePicker = openFramePicker
     frame._fillFrameWithFiles = fillWithFiles

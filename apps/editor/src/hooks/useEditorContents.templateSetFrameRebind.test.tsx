@@ -244,7 +244,8 @@ describe('loadTemplateSetEditor — 처음 연 세트의 모든 쪽 사진틀 �
     const frame = framesOf(last)[0]
     frame.fire('mousedown', { e: new MouseEvent('mousedown') })
     await vi.waitFor(() => expect(h.selectFiles).toHaveBeenCalledTimes(1))
-    expect(h.selectFiles).toHaveBeenCalledWith({ accept: 'image/*', multiple: false })
+    // 사진인화 세트의 빈 틀은 여러 장 선택(2026-12-09), 그 밖의 세트는 1장
+    expect(h.selectFiles).toHaveBeenCalledWith({ accept: 'image/*', multiple: profile?.kind === 'photo-print' })
     expect(last.getObjects().length).toBe(before)
   })
 

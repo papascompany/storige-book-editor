@@ -935,7 +935,7 @@ function EmbeddedEditor({
   )
 
   // Auto-save hook integration
-  const { saveNow, restoreFromLocal, evaluateRestore, deleteLocalBackup, markClean, markServerSynced, markCompleted, triggerSave } =
+  const { saveNow, getLastSaveFailure, restoreFromLocal, evaluateRestore, deleteLocalBackup, markClean, markServerSynced, markCompleted, triggerSave } =
     useEmbedAutoSave({
       sessionId: currentSession?.id || sessionId || null,
       currentSession,
@@ -1026,12 +1026,16 @@ function EmbeddedEditor({
         case 'saveNow':
           Promise.resolve()
             .then(() => saveNow())
-            // saveNow 가 false 면(재초기화 중 거부 등) ok:false 로 정직하게 응답
+            // saveNow 가 false 면 ok:false 로 정직하게 응답한다.
+            //  - 저장 요청을 보냈으나 실패(네트워크·401·5xx·잠긴 세션) → error:'SAVE_FAILED'(2026-12-09 ADDITIVE)
+            //  - 지금은 저장하지 않음(초기화·복원 중, 저장 진행 중) → error:'EDITOR_BUSY'(종전)
             .then((saved) =>
               postToParent(parentOrigin, 'editor.saved', {
                 requestId,
                 ok: saved !== false,
-                ...(saved === false ? { error: 'EDITOR_BUSY' } : {}),
+                ...(saved === false
+                  ? { error: getLastSaveFailure() === 'failed' ? 'SAVE_FAILED' : 'EDITOR_BUSY' }
+                  : {}),
               }),
             )
             .catch((err) =>
@@ -1051,7 +1055,7 @@ function EmbeddedEditor({
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [parentOrigin, saveNow, currentSession?.id, sessionId, readLivePageState])
+  }, [parentOrigin, saveNow, getLastSaveFailure, currentSession?.id, sessionId, readLivePageState])
 
   // Screen resize handler
   const handleResize = useCallback(() => {

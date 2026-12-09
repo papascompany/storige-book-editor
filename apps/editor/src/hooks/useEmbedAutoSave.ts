@@ -16,6 +16,9 @@ import { isAutosaveSuspended, deferUntilAutosaveResumed } from '@/utils/autosave
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { Sentry } from '@/lib/sentry'
 import { isUnauthorizedError } from '@/api/client'
+import { storageApi } from '@/api/storage'
+import { externalizeDataImages, hasDataImages } from '@/utils/externalizeDataImages'
+import { resolveAssetUrl } from '@/utils/resolveAssetUrl'
 import { describeError } from '@/utils/safeErrorLog'
 import { SESSION_LOCKED_MESSAGE, isSessionLockedError } from '@/utils/embedFailurePolicy'
 import {
@@ -24,6 +27,27 @@ import {
   type RestoreSessionInfo,
   type RestoreDecision,
 } from './restoreDecision'
+
+/**
+ * 로컬 초안 복원 직전 — 상품 프로파일 세트면 백업 JSON 의 래스터 data URL 이미지를 storage URL 로 바꿔서 캔버스에 올린다
+ * (2026-12-09: 휴대폰 메모리·저장 본문 크기). 업로드에 실패한 이미지는 그대로 두고 복원은 계속한다 —
+ * 서버 저장 직전(editSessionsApi.update)에 한 번 더 바꾸고, 그때도 실패하면 저장이 실패로 남는다.
+ */
+async function externalizeBackupImages<T>(canvasData: T): Promise<T> {
+  if (!useSettingsStore.getState().productProfile || !hasDataImages(canvasData)) return canvasData
+  try {
+    const result = await externalizeDataImages(canvasData, async (blob, filename) =>
+      resolveAssetUrl((await storageApi.uploadFilePublic(blob, filename))?.url),
+    )
+    if (result.failed > 0) {
+      console.warn(`[EmbedAutoSave] 복원 전 이미지 업로드 일부 실패(${result.failed}개) — 원본 그대로 복원`)
+    }
+    return result.data
+  } catch (e) {
+    console.warn('[EmbedAutoSave] 복원 전 이미지 업로드 실패 — 원본 그대로 복원:', describeError(e))
+    return canvasData
+  }
+}
 
 /** 자동저장 401 안내 — 로그인(인증)이 끝나 저장하지 못했다. 변경 내용은 이 기기에 임시 보관된다. */
 export const AUTH_EXPIRED_SAVE_MESSAGE =
@@ -77,6 +101,7 @@ export function useEmbedAutoSave(config: AutoSaveConfig) {
   // Refs
   const saveTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const isSavingRef = useRef(false)
+  const lastSaveFailureRef = useRef<'failed' | null>(null)
   // 파트너 잠금(409 SESSION_LOCKED)을 한 번 받으면 이 화면에서는 더 저장하지 않는다(재시도해도 같은 거부).
   const sessionLockedRef = useRef(false)
   // suspend 해제 후 지연 재시도가 stale closure 를 잡지 않도록 최신 함수 참조 유지
@@ -270,7 +295,7 @@ export function useEmbedAutoSave(config: AutoSaveConfig) {
     // 플래그 (무편집 백업 억제와 정합).
     isRestoringRef.current = true
     try {
-      const saved = backup.canvasData
+      const saved = await externalizeBackupImages(backup.canvasData)
       const editMode = () => useSettingsStore.getState().currentSettings.editMode
       if (Array.isArray(saved)) {
         if (saved.length === 0) return { ok: false, requested: 0, restored: 0, partial: false }
@@ -384,9 +409,12 @@ export function useEmbedAutoSave(config: AutoSaveConfig) {
    * 서버에 저장
    */
   const saveToServer = useCallback(async (): Promise<boolean> => {
+    // 직전 저장 실패 원인 — false 를 돌려줄 때 '저장 요청 실패'(failed)와 '지금은 저장하지 않음'(null)을 가른다.
+    lastSaveFailureRef.current = null
     if (!sessionId || isSavingRef.current) return false
     if (sessionLockedRef.current) {
       setFailed(SESSION_LOCKED_MESSAGE)
+      lastSaveFailureRef.current = 'failed'
       return false
     }
     // 초기화/재초기화 창(캔버스 dispose~ready 전)에는 어떤 입구(호스트 saveNow·
@@ -479,6 +507,7 @@ export function useEmbedAutoSave(config: AutoSaveConfig) {
       return true
     } catch (error) {
       console.error('[EmbedAutoSave] 서버 저장 실패:', describeError(error))
+      lastSaveFailureRef.current = 'failed'
 
       // 실패 시 로컬 백업
       saveToLocal()
@@ -556,6 +585,12 @@ export function useEmbedAutoSave(config: AutoSaveConfig) {
     debouncedSave.cancel()
     return saveToServer()
   }, [debouncedSave, saveToServer])
+
+  /**
+   * 직전 saveNow·자동저장이 false 였던 이유 — 'failed' = 저장 요청을 보냈으나 실패(또는 잠긴 세션),
+   * null = 저장하지 않았거나(초기화 중·저장 중·보류) 성공. 호스트 `editor.saved` 의 error 구분에 쓴다.
+   */
+  const getLastSaveFailure = useCallback((): 'failed' | null => lastSaveFailureRef.current, [])
 
   /**
    * 캔버스 변경 시 dirty 마킹 및 debounced 저장 트리거
@@ -784,6 +819,7 @@ export function useEmbedAutoSave(config: AutoSaveConfig) {
   return {
     // Actions
     saveNow,
+    getLastSaveFailure,
     saveToLocal,
     loadFromLocal,
     deleteLocalBackup,

@@ -225,6 +225,8 @@ describe('useEmbedAutoSave — canvasData 축소 저장 가드 (경고 표면화
     expect(saved).toBe(false)
     expect(updateMock).not.toHaveBeenCalled()
     expect(updateGuestMock).not.toHaveBeenCalled()
+    // 저장하지 않은 거부 — 호스트에는 EDITOR_BUSY(실패 아님)
+    expect(result.current.getLastSaveFailure()).toBeNull()
 
     initializedRef.current = true
     await act(async () => {
@@ -307,6 +309,20 @@ describe('useEmbedAutoSave — 서버 저장 실패 로그', () => {
     expect(state.error).toBe(AUTH_EXPIRED_SAVE_MESSAGE)
     expect(state.error).not.toContain('네트워크')
     expect(state.retryCount).toBe(0)
+  })
+
+  it('저장 요청이 실패하면 getLastSaveFailure 가 failed, 다음 성공 뒤에는 null(호스트 SAVE_FAILED 구분, 2026-12-09)', async () => {
+    updateMock.mockRejectedValueOnce(saveRequestError())
+    const { result } = renderGuardHook(null)
+    await act(async () => {
+      await result.current.saveNow()
+    })
+    expect(result.current.getLastSaveFailure()).toBe('failed')
+    updateMock.mockResolvedValueOnce({ id: SESSION_ID, updatedAt: new Date().toISOString() })
+    await act(async () => {
+      await result.current.saveNow()
+    })
+    expect(result.current.getLastSaveFailure()).toBeNull()
   })
 })
 

@@ -3,6 +3,35 @@ import { apiClient, type RetryableRequestConfig } from './client'
 import { redactGuestTokenInError } from '../utils/redactGuestToken'
 import { describeError } from '../utils/safeErrorLog'
 import { classifyRequestFailure } from '../utils/embedFailurePolicy'
+import { externalizeDataImages } from '../utils/externalizeDataImages'
+import { resolveAssetUrl } from '../utils/resolveAssetUrl'
+import { useSettingsStore } from '../stores/useSettingsStore'
+import { storageApi } from './storage'
+
+/** 캔버스 이미지 업로드 실패 — base64 를 서버에 보내지 않고 저장을 실패로 처리한다. */
+export class CanvasImageUploadError extends Error {
+  constructor(public readonly failed: number) {
+    super(`캔버스 이미지 ${failed}개를 올리지 못해 저장하지 않았습니다.`)
+    this.name = 'CanvasImageUploadError'
+  }
+}
+
+/**
+ * 상품 프로파일 세트(사진인화·캘린더)의 저장 본문에서 래스터 data URL 이미지를 storage URL 로 바꾼다(2026-12-09).
+ * 프로파일이 없는 세트와 canvasData 가 없는 본문은 그대로 보낸다(종전과 같음).
+ */
+async function withExternalizedImages(payload: UpdateEditSessionRequest): Promise<UpdateEditSessionRequest> {
+  if (payload.canvasData === undefined || payload.canvasData === null) return payload
+  if (!useSettingsStore.getState().productProfile) return payload
+  const result = await externalizeDataImages(payload.canvasData, async (blob, filename) =>
+    resolveAssetUrl((await storageApi.uploadFilePublic(blob, filename))?.url),
+  )
+  if (result.failed > 0) throw new CanvasImageUploadError(result.failed)
+  if (result.replaced > 0) {
+    console.log(`[editSessionsApi] 저장 전 캔버스 이미지 ${result.replaced}개를 업로드 URL 로 교체`)
+  }
+  return result.data === payload.canvasData ? payload : { ...payload, canvasData: result.data }
+}
 
 /** 회원 세션 생성 요청 — 429 일 때만 자동 재시도한다. */
 const MEMBER_CREATE_CONFIG: RetryableRequestConfig = { __retryStatuses: [429] }
@@ -219,7 +248,8 @@ export const editSessionsApi = {
    * 편집 세션 업데이트
    */
   update: async (id: string, payload: UpdateEditSessionRequest): Promise<EditSessionResponse> => {
-    const response = await apiClient.patch<EditSessionResponse>(`/edit-sessions/${id}`, payload)
+    const body = await withExternalizedImages(payload)
+    const response = await apiClient.patch<EditSessionResponse>(`/edit-sessions/${id}`, body)
     return response.data
   },
 
@@ -336,7 +366,8 @@ export const editSessionsApi = {
     payload: UpdateEditSessionRequest,
   ): Promise<EditSessionResponse> =>
     withGuestTokenRedacted(guestToken, async () => {
-      const response = await apiClient.patch<EditSessionResponse>(`/edit-sessions/guest/${id}`, payload, {
+      const body = await withExternalizedImages(payload)
+      const response = await apiClient.patch<EditSessionResponse>(`/edit-sessions/guest/${id}`, body, {
         headers: { 'x-guest-token': guestToken },
       })
       return response.data

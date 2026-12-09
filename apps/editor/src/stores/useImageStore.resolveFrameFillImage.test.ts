@@ -5,7 +5,7 @@ import type { ProductProfile } from '@storige/types'
  * 사진인화 틀 채움 원본은 storage 업로드 URL — base64 data URL 을 canvasData 에 넣지 않는다.
  *  - 사진인화 세트: registerUploadedPhoto(uploadFilePublic + 원본 File EXIF) → core.imageFromURL(절대 URL, crossOrigin anonymous),
  *    takenAt 은 등록 메타에서, uploadedPhotoIdByUrl 에 파일 id(sourcePhotoId 원천) 기록.
- *  - 업로드 실패·URL 로드 실패: 종전 core.fileToImage(data URL) 폴백 + EXIF 는 원본 File 에서 — 편집을 막지 않는다.
+ *  - 업로드 실패·URL 로드 실패(2026-12-09~): data URL 폴백을 쓰지 않는다 — 안내 토스트 후 undefined(틀은 그대로).
  *  - 프로파일 NULL 세트: core.fileToImage 만(업로드·EXIF 호출 없음, 바이트 동일).
  * 게이트는 사진인화 전용이 아니라 상품 프로파일이 있는 세트 전체 — 캘린더 세트도 업로드 URL 경로.
  */
@@ -22,6 +22,8 @@ vi.mock('@/api', () => ({
   },
 }))
 vi.mock('@/utils/photoAutofill', () => ({ parsePhotoExif: (...args: unknown[]) => parsePhotoExif(...args) }))
+const showToast = vi.fn()
+vi.mock('@/stores/useToastStore', () => ({ showToast: (...args: unknown[]) => showToast(...args) }))
 vi.mock('@storige/canvas-core', () => ({
   core: {
     fileToImage: (...args: unknown[]) => fileToImage(...args),
@@ -32,7 +34,7 @@ vi.mock('@storige/canvas-core', () => ({
   SelectionType: { Image: 'image' },
 }))
 
-import { useImageStore } from './useImageStore'
+import { useImageStore, FRAME_PHOTO_UPLOAD_FAILED_MESSAGE } from './useImageStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 
 const photoProfile: ProductProfile = {
@@ -82,6 +84,7 @@ beforeEach(() => {
   fileToImage.mockReset()
   imageFromURL.mockReset()
   parsePhotoExif.mockReset()
+  showToast.mockReset()
   parsePhotoExif.mockResolvedValue({ takenAt: '2026-04-02T05:01:00.000Z' })
   useImageStore.setState({ uploadedPhotoMeta: [], uploadedPhotoIdByUrl: {} })
   useSettingsStore.getState().setProductProfile(null)
@@ -118,30 +121,28 @@ describe('resolveFrameFillImage', () => {
     expect(s.uploadedPhotoIdByUrl).toEqual({ [url]: 'file-1' })
   })
 
-  it('업로드 실패: data URL 폴백 + 원본 File EXIF — 편집을 막지 않는다', async () => {
+  it('업로드 실패: data URL 폴백 없이 안내 후 undefined(2026-12-09)', async () => {
     useSettingsStore.getState().setProductProfile(photoProfile)
     uploadFilePublic.mockRejectedValue(new Error('401'))
-    const img = { id: 'fallback' }
-    fileToImage.mockResolvedValue(img)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const r = await useImageStore.getState().resolveFrameFillImage(canvas, file, plugin)
     warn.mockRestore()
-    expect(r).toEqual({ image: img, takenAt: '2026-04-02T05:01:00.000Z', uploaded: false })
+    expect(r).toBeUndefined()
     expect(imageFromURL).not.toHaveBeenCalled()
-    expect(fileToImage).toHaveBeenCalledWith(canvas, file, plugin)
+    expect(fileToImage).not.toHaveBeenCalled()
+    expect(showToast).toHaveBeenCalledWith(FRAME_PHOTO_UPLOAD_FAILED_MESSAGE, 'error', 5000)
   })
 
-  it('업로드는 됐지만 URL 이미지 로드 실패: data URL 폴백', async () => {
+  it('업로드는 됐지만 URL 이미지 로드 실패: data URL 폴백 없이 안내 후 undefined', async () => {
     useSettingsStore.getState().setProductProfile(photoProfile)
     uploadFilePublic.mockResolvedValue({ success: true, url: '/storage/uploads/p02.jpg', id: 'file-2' })
     imageFromURL.mockRejectedValue(new Error('이미지 로드 실패'))
-    const img = { id: 'fallback2' }
-    fileToImage.mockResolvedValue(img)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const r = await useImageStore.getState().resolveFrameFillImage(canvas, file, plugin)
     warn.mockRestore()
-    expect(r).toMatchObject({ image: img, uploaded: false })
-    expect(fileToImage).toHaveBeenCalledTimes(1)
+    expect(r).toBeUndefined()
+    expect(fileToImage).not.toHaveBeenCalled()
+    expect(showToast).toHaveBeenCalledTimes(1)
   })
 
   it('캘린더 프로파일 세트: storage 업로드 → 절대 URL 로 imageFromURL(crossOrigin anonymous), fileToImage 미호출', async () => {
@@ -161,36 +162,33 @@ describe('resolveFrameFillImage', () => {
     expect(useImageStore.getState().uploadedPhotoIdByUrl).toEqual({ [url]: 'file-c1' })
   })
 
-  it('캘린더 프로파일 세트 업로드 실패: data URL 폴백 — 편집을 막지 않는다', async () => {
+  it('캘린더 프로파일 세트 업로드 실패: data URL 폴백 없이 안내 후 undefined', async () => {
     useSettingsStore.getState().setProductProfile(calendarProfile)
     uploadFilePublic.mockResolvedValue({ success: false })
-    const img = { id: 'cal-fallback' }
-    fileToImage.mockResolvedValue(img)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const r = await useImageStore.getState().resolveFrameFillImage(canvas, file, plugin)
     warn.mockRestore()
-    expect(r).toMatchObject({ image: img, uploaded: false })
+    expect(r).toBeUndefined()
     expect(uploadFilePublic).toHaveBeenCalledWith(file)
     expect(imageFromURL).not.toHaveBeenCalled()
-    expect(fileToImage).toHaveBeenCalledWith(canvas, file, plugin)
+    expect(fileToImage).not.toHaveBeenCalled()
   })
 
   it.each([
     ['0×0(fabric Image.fromURL 로드 실패 콜백과 같은 형태)', { id: 'empty', width: 0, height: 0, getElement: () => undefined }],
     ['요소 naturalWidth 0', { id: 'broken', width: 200, height: 100, getElement: () => ({ naturalWidth: 0, naturalHeight: 0 }) }],
-  ])('R 메모 1 URL 로드가 %s 이미지로 resolve: 실패로 보고 data URL 폴백', async (_label, emptyImage) => {
+  ])('R 메모 1 URL 로드가 %s 이미지로 resolve: 실패로 보고 안내 후 undefined(폴백 없음)', async (_label, emptyImage) => {
     useSettingsStore.getState().setProductProfile(calendarProfile)
     uploadFilePublic.mockResolvedValue({ success: true, url: '/storage/uploads/c02.jpg', id: 'file-c2' })
     imageFromURL.mockResolvedValue(emptyImage)
-    const img = { id: 'fallback-empty' }
-    fileToImage.mockResolvedValue(img)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const r = await useImageStore.getState().resolveFrameFillImage(canvas, file, plugin)
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('업로드 URL 이미지 로드 실패(0×0) — data URL 폴백'), file.name)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('업로드 URL 이미지 로드 실패(0×0)'), file.name)
     warn.mockRestore()
-    expect(r).toMatchObject({ image: img, uploaded: false })
+    expect(r).toBeUndefined()
     expect(imageFromURL).toHaveBeenCalledTimes(1)
-    expect(fileToImage).toHaveBeenCalledWith(canvas, file, plugin)
+    expect(fileToImage).not.toHaveBeenCalled()
+    expect(showToast).toHaveBeenCalledWith(FRAME_PHOTO_UPLOAD_FAILED_MESSAGE, 'error', 5000)
   })
 
   it('fileToImage 가 undefined 면 undefined(기존 "no image selected" 분기)', async () => {
