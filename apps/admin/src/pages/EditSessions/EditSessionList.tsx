@@ -419,6 +419,11 @@ export const EditSessionList = () => {
               <Tag color="orange">편집 후 미완료</Tag>
             </Tooltip>
           )}
+          {record.staffCreated && (
+            <Tooltip title="관리자가 사이트를 지정해 만든 세션입니다(고객 주문 아님)">
+              <Tag color="purple">관리자 생성</Tag>
+            </Tooltip>
+          )}
         </Space>
       ),
     },

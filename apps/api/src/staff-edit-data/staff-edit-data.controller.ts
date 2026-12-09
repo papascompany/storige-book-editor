@@ -23,6 +23,7 @@ import { StaffEditDataService } from './staff-edit-data.service';
 import {
   ListStaffSessionsQueryDto,
   StaffAuditQueryDto,
+  StaffCreateSessionDto,
   StaffEditorSessionDto,
   StaffRetentionReportQueryDto,
   StaffSessionFileKind,
@@ -50,6 +51,17 @@ export class StaffEditDataController {
   @ApiOperation({ summary: '편집 세션 목록(보관기한·편집 후 미완료·삭제 권한 포함)' })
   listSessions(@Query() query: ListStaffSessionsQueryDto, @CurrentUser() user: unknown) {
     return this.service.listSessions(user, query);
+  }
+
+  @Post('sessions')
+  @ApiOperation({
+    summary: '편집 세션 생성 — 전역 관리자(ADMIN·SUPER_ADMIN)가 사이트·템플릿 세트를 지정(시험·운영 확인용)',
+  })
+  @ApiResponse({ status: 403, description: 'STAFF_CREATE_NOT_ALLOWED(전역 관리자 아님)' })
+  @ApiResponse({ status: 404, description: 'SITE_NOT_FOUND · TEMPLATE_SET_NOT_FOUND' })
+  @ApiResponse({ status: 400, description: 'TEMPLATE_SET_SITE_MISMATCH(다른 사이트의 세트)' })
+  createSession(@Body() dto: StaffCreateSessionDto, @CurrentUser() user: unknown) {
+    return this.service.createSession(user, dto);
   }
 
   @Get('sessions/:id/jobs')

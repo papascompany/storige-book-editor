@@ -115,6 +115,44 @@ describe('세션 생성 경로 — 서버 소유 metadata 키 정리', () => {
     expect(savedMetadata()).toEqual({ launch: { env: 'test' }, revision: 0, productProfile: setProfile });
   });
 
+  describe('관리자 생성 옵션(2026-12-09)·shop 경로 회귀', () => {
+    const saved = (): EditSessionEntity =>
+      sessionRepo.save.mock.calls[sessionRepo.save.mock.calls.length - 1][0] as EditSessionEntity;
+
+    it('opts.staffCreated 면 회원·주문 번호가 0 이어도 게스트 토큰을 만들지 않고 본문 siteId 를 저장', async () => {
+      templateSets.findOne.mockResolvedValue({ id: 'ts-null', productProfile: null });
+      await service.create(
+        { orderSeqno: 0, memberSeqno: 0, mode: SessionMode.BOTH, templateSetId: 'ts-null', siteId: SITE_A } as CreateEditSessionDto,
+        { staffCreated: true },
+      );
+      expect(saved().guestToken).toBeNull();
+      expect(saved().guestExpiresAt).toBeNull();
+      expect(saved().siteId).toBe(SITE_A);
+    });
+
+    it('옵션이 없으면 회원·주문 번호 0 은 종전대로 게스트 세션', async () => {
+      await service.create({ orderSeqno: 0, memberSeqno: 0, mode: SessionMode.BOTH } as CreateEditSessionDto);
+      expect(typeof saved().guestToken).toBe('string');
+    });
+
+    it('shop 회원 생성: 본문 siteId 는 무시하고 토큰 사이트를 쓴다 · 본문 staffCreated 는 버린다', async () => {
+      templateSets.findOne.mockResolvedValue({ id: 'ts-null', productProfile: null });
+      const OTHER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+      await controller.create(
+        dto({ siteId: OTHER, templateSetId: 'ts-null', metadata: { staffCreated: { actorUserId: 'forged' }, pages: 2 } }),
+        shopUser,
+      );
+      expect(saved().siteId).toBe(SITE_A);
+      expect(saved().metadata).toEqual({ pages: 2 });
+      expect(saved().guestToken).toBeNull();
+    });
+
+    it('admin-app 관리자(ADMIN)의 POST /edit-sessions: 본문 siteId 는 종전대로 무시(토큰 사이트 없음 → NULL)', async () => {
+      await controller.create(dto({ memberSeqno: 5, siteId: SITE_A }), { id: 'admin-1', userId: 'admin-1', role: 'ADMIN' });
+      expect(saved().siteId).toBeNull();
+    });
+  });
+
   describe('update 경로의 같은 스냅샷 처리', () => {
     const mkSession = (metadata: Record<string, unknown>): EditSessionEntity =>
       ({

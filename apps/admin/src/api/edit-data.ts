@@ -67,6 +67,8 @@ export interface StaffSessionItem {
    * 고객이 지운 세션·삭제 안 된 세션은 null(기한 없음). 구 API 응답에는 키가 없을 수 있다.
    */
   purgeAfter: string | null;
+  /** 관리자가 사이트를 지정해 만든 시험 세션(POST /admin/edit-data/sessions). 구 API 응답에는 키가 없을 수 있다. */
+  staffCreated?: boolean;
 }
 
 /** DELETE /sessions/:id 응답 */

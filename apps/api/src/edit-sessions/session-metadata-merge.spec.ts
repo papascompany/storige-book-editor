@@ -8,7 +8,12 @@ import { mergeSessionMetadata, SESSION_METADATA_SERVER_OWNED_KEYS } from './edit
  */
 describe('mergeSessionMetadata — 서버 소유 키 보호', () => {
   it('서버 소유 키 목록', () => {
-    expect([...SESSION_METADATA_SERVER_OWNED_KEYS]).toEqual(['launch', 'revision', 'production', 'productProfile', 'lock']);
+    expect([...SESSION_METADATA_SERVER_OWNED_KEYS]).toEqual(['launch', 'revision', 'production', 'productProfile', 'lock', 'staffCreated']);
+  });
+  it('클라이언트가 보낸 staffCreated(관리자 생성 표시)는 무시, 기존 서버 기록값 유지', () => {
+    expect(mergeSessionMetadata(null, { staffCreated: { actorUserId: 'x' }, note: 'a' })).toEqual({ note: 'a' });
+    const marker = { actorUserId: 'admin-1', createdAt: '2026-12-09T00:00:00.000Z' };
+    expect(mergeSessionMetadata({ staffCreated: marker }, { staffCreated: null })).toEqual({ staffCreated: marker });
   });
   it('security-2: 클라이언트가 보낸 productProfile(copies 999999999·sheet-map) 은 무시, 기존 서버 기록값 유지', () => {
     const injected = { version: 1, kind: 'photo-print', photoPrint: { copies: { min: 1, max: 999999999 } }, output: { mode: 'sheet-map' } };

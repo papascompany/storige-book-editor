@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   HttpException,
@@ -10,12 +11,15 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, SelectQueryBuilder } from 'typeorm';
 import type { Response } from 'express';
 import type { Readable } from 'stream';
-import { WorkerJobStatus } from '@storige/types';
+import { UserRole, WorkerJobStatus } from '@storige/types';
 import { EditSessionEntity } from '../edit-sessions/entities/edit-session.entity';
 import {
   EditSessionsService,
+  SESSION_STAFF_CREATED_METADATA_KEY,
   StaffCallerContext,
+  mergeSessionMetadata,
 } from '../edit-sessions/edit-sessions.service';
+import { SessionMode } from '../edit-sessions/entities/edit-session.entity';
 import { Site } from '../sites/entities/site.entity';
 import { UserSiteRole } from '../auth/entities/user-site-role.entity';
 import { WorkerJobsService } from '../worker-jobs/worker-jobs.service';
@@ -57,6 +61,8 @@ import {
 import {
   ListStaffSessionsQueryDto,
   StaffAuditQueryDto,
+  StaffCreateSessionDto,
+  StaffCreateSessionResponse,
   StaffEditorSessionDto,
   StaffEditorSessionResponse,
   StaffJobItem,
@@ -172,6 +178,14 @@ export function memberIdFromMetadata(metadata: Record<string, unknown> | null): 
   const member = asRecord(metadata?.member);
   return toStr(member?.memberId);
 }
+
+/** metadata.staffCreated — 관리자 세션 생성 API 가 기록(2026-12-09~) */
+export function staffCreatedFromMetadata(metadata: Record<string, unknown> | null): boolean {
+  return asRecord(metadata?.[SESSION_STAFF_CREATED_METADATA_KEY]) !== null;
+}
+
+/** 사이트를 지정해 세션을 만들 수 있는 역할 — 전역 관리자만(MANAGER·사이트 운영자 제외) */
+const STAFF_CREATE_ROLES: ReadonlySet<string> = new Set([UserRole.ADMIN, UserRole.SUPER_ADMIN]);
 
 /** metadata.orderOptions(편집기 주문 옵션 스냅샷) → 제작 스펙 요약 필드. 값이 하나도 없으면 null */
 export function orderMetaFromMetadata(metadata: Record<string, unknown> | null): StaffOrderMeta | null {
@@ -499,6 +513,7 @@ export class StaffEditDataService {
       retention,
       staffEditedAfterComplete,
       canDelete: canDeleteFor(actor, session.siteId),
+      staffCreated: staffCreatedFromMetadata(session.metadata),
     };
   }
 
@@ -670,6 +685,100 @@ export class StaffEditDataService {
       }
     });
     stream.pipe(res);
+  }
+
+  // ───────────────────────────── 4-1. 세션 생성(시험·운영 확인용) ─────────────────────────────
+
+  /**
+   * 전역 관리자(ADMIN·SUPER_ADMIN)가 사이트를 지정해 편집 세션을 만든다(2026-12-09, ADDITIVE).
+   * 사이트 키 없이 「편집기 열기」(openEditorSession) → 편집 → 완료 → 워커 출력을 시험하기 위한 경로다.
+   *
+   *  - 사이트는 존재해야 한다(404 SITE_NOT_FOUND).
+   *  - 템플릿 세트는 존재하고 그 사이트 소속이거나 공유(site NULL) 세트여야 한다
+   *    (404 TEMPLATE_SET_NOT_FOUND · 400 TEMPLATE_SET_SITE_MISMATCH).
+   *  - 회원 번호 0·게스트 토큰 없음·callbackUrl 없음. metadata.staffCreated 에 생성자를 남긴다(서버 소유 키).
+   *  - 감사 'staff.session.create'(fail-closed) — 기록하지 못하면 만든 세션을 지우고 503 을 돌려준다.
+   */
+  async createSession(user: unknown, dto: StaffCreateSessionDto): Promise<StaffCreateSessionResponse> {
+    const actor = await this.resolveActor(user);
+    if (!STAFF_CREATE_ROLES.has(actor.role)) {
+      throw new ForbiddenException({
+        code: 'STAFF_CREATE_NOT_ALLOWED',
+        message: '전역 관리자만 사이트를 지정해 편집 세션을 만들 수 있습니다.',
+      });
+    }
+    const site = await this.loadSite(dto.siteId);
+    if (!site) {
+      throw new NotFoundException({ code: 'SITE_NOT_FOUND', message: '사이트를 찾을 수 없습니다.' });
+    }
+    const templateSet = await this.sessionRepository.manager
+      .createQueryBuilder()
+      .select('ts.id', 'id')
+      .addSelect('ts.site_id', 'siteId')
+      .from('template_sets', 'ts')
+      .where('ts.id = :id', { id: dto.templateSetId })
+      .getRawOne<{ id: string; siteId: string | null }>();
+    if (!templateSet) {
+      throw new NotFoundException({ code: 'TEMPLATE_SET_NOT_FOUND', message: '템플릿 세트를 찾을 수 없습니다.' });
+    }
+    const setSiteId = toStr(templateSet.siteId);
+    if (setSiteId !== null && setSiteId !== site.id) {
+      throw new BadRequestException({
+        code: 'TEMPLATE_SET_SITE_MISMATCH',
+        message: '다른 사이트의 템플릿 세트로는 세션을 만들 수 없습니다.',
+      });
+    }
+
+    const mode = (dto.mode ?? SessionMode.BOTH) as SessionMode;
+    const orderSeqno = dto.orderSeqno ?? 0;
+    const created = await this.editSessionsService.create(
+      {
+        orderSeqno,
+        memberSeqno: 0,
+        mode,
+        templateSetId: templateSet.id,
+        siteId: site.id,
+        metadata: {
+          ...mergeSessionMetadata(null, dto.metadata ?? null),
+          [SESSION_STAFF_CREATED_METADATA_KEY]: {
+            actorUserId: actor.userId,
+            role: actor.role,
+            createdAt: new Date().toISOString(),
+            reason: dto.reason ?? null,
+          },
+        },
+      },
+      { staffCreated: true },
+    );
+
+    try {
+      await this.auditOrThrow(actor, { id: created.id, siteId: site.id }, 'staff.session.create', {
+        templateSetId: templateSet.id,
+        templateSetShared: setSiteId === null,
+        mode,
+        orderSeqno,
+        reason: dto.reason ?? null,
+      });
+    } catch (e) {
+      // 감사 없는 세션을 남기지 않는다 — 방금 만든 행(편집 이력 없음)을 지운다.
+      await this.sessionRepository.delete({ id: created.id }).catch((delErr: unknown) => {
+        this.logger.error(
+          `[staff-edit-data] 감사 실패 후 세션 정리 실패 session=${created.id}: ${(delErr as Error)?.message}`,
+        );
+      });
+      throw e;
+    }
+    this.logger.log(
+      `[staff-edit-data] staff.session.create session=${created.id} site=${site.id} set=${templateSet.id} actor=${actor.userId}`,
+    );
+    return {
+      success: true,
+      sessionId: created.id,
+      siteId: site.id,
+      templateSetId: templateSet.id,
+      status: String(created.status),
+      mode: String(created.mode),
+    };
   }
 
   // ───────────────────────────── 5. 편집기 권한 ─────────────────────────────

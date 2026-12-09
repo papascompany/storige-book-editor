@@ -22,6 +22,10 @@ const MISSING = '99999999-9999-4999-8999-999999999999';
 const ADMIN_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const SITE_USER = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const DAY = 86_400_000;
+const NEW_SESSION = '77777777-7777-4777-8777-777777777777';
+const TS_A = 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1'; // site A 세트
+const TS_B = 'b1b1b1b1-b1b1-4b1b-8b1b-b1b1b1b1b1b1'; // site B 세트
+const TS_SHARED = 'c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1'; // 공유(site NULL) 세트
 
 type Raw = Record<string, unknown>;
 
@@ -71,6 +75,7 @@ describe('StaffEditDataService', () => {
   let listRows: Raw[];
   let qbs: Qb[];
   let order: string[];
+  let templateSetSites: Record<string, string | null>;
 
   const makeQb = (): Qb => {
     const qb: Qb = { calls: [] };
@@ -100,11 +105,21 @@ describe('StaffEditDataService', () => {
   const sessionRepo = {
     createQueryBuilder: jest.fn(() => makeQb()),
     update: jest.fn(async () => ({ affected: 1 })),
+    delete: jest.fn(async () => ({ affected: 1 })),
     manager: {
       createQueryBuilder: jest.fn(() => {
         const q: Record<string, jest.Mock> = {};
-        for (const m of ['select', 'addSelect', 'from', 'where']) q[m] = jest.fn(() => q);
+        let params: Record<string, unknown> = {};
+        for (const m of ['select', 'addSelect', 'from']) q[m] = jest.fn(() => q);
+        q.where = jest.fn((_sql: unknown, p?: Record<string, unknown>) => {
+          params = p ?? {};
+          return q;
+        });
         q.getRawMany = jest.fn(async () => [{ id: 'ts-1', name: '포토북 세트' }]);
+        q.getRawOne = jest.fn(async () => {
+          const id = params.id as string;
+          return id in templateSetSites ? { id, siteId: templateSetSites[id] } : undefined;
+        });
         return q;
       }),
     },
@@ -119,6 +134,12 @@ describe('StaffEditDataService', () => {
     find: jest.fn(async (o: { where: { userId: string } }) => userSiteRows[o.where.userId] ?? []),
   };
   const editSessions = {
+    create: jest.fn(async (dto: Record<string, unknown>) => ({
+      id: NEW_SESSION,
+      status: 'draft',
+      mode: dto.mode,
+      siteId: dto.siteId,
+    })),
     complete: jest.fn(async () => ({ status: 'complete', completedAt: new Date() })),
     delete: jest.fn(async () => undefined),
     restoreSession: jest.fn(async () => ({})),
@@ -191,6 +212,7 @@ describe('StaffEditDataService', () => {
     });
     qbs = [];
     order = [];
+    templateSetSites = { [TS_A]: SITE_A, [TS_B]: SITE_B, [TS_SHARED]: null };
     siteDays = { [SITE_A]: 30, [SITE_B]: null };
     userSiteRows = { [SITE_USER]: [{ siteId: SITE_A, role: 'SITE_ADMIN' }] };
     table = {
@@ -471,6 +493,116 @@ describe('StaffEditDataService', () => {
   });
 
   // ───────────────────────── 편집기 권한 ─────────────────────────
+  // ───────────────────────── 세션 생성(2026-12-09) ─────────────────────────
+  describe('createSession', () => {
+    const body = { siteId: SITE_A, templateSetId: TS_A };
+
+    it.each([
+      ['ADMIN', { id: ADMIN_ID, role: 'ADMIN' }],
+      ['SUPER_ADMIN', { id: ADMIN_ID, role: 'SUPER_ADMIN' }],
+    ])('%s 는 사이트를 지정해 만든다 — 회원 0·비게스트·staffCreated 표시·감사', async (_l, user) => {
+      const res = await service.createSession(user, { ...body, reason: '고급인화 운영 시험' });
+      expect(res).toEqual({
+        success: true,
+        sessionId: NEW_SESSION,
+        siteId: SITE_A,
+        templateSetId: TS_A,
+        status: 'draft',
+        mode: 'both',
+      });
+      expect(editSessions.create).toHaveBeenCalledTimes(1);
+      const [dto, opts] = editSessions.create.mock.calls[0] as unknown as [Record<string, unknown>, Record<string, unknown>];
+      expect(opts).toEqual({ staffCreated: true });
+      expect(dto).toMatchObject({ siteId: SITE_A, templateSetId: TS_A, memberSeqno: 0, orderSeqno: 0, mode: 'both' });
+      expect(dto).not.toHaveProperty('callbackUrl');
+      expect((dto.metadata as Record<string, unknown>).staffCreated).toMatchObject({
+        actorUserId: ADMIN_ID,
+        role: user.role,
+        reason: '고급인화 운영 시험',
+      });
+      expect(audit.recordOrThrow).toHaveBeenCalledWith(
+        expect.objectContaining({
+          origin: 'staff',
+          action: 'staff.session.create',
+          sessionId: NEW_SESSION,
+          siteId: SITE_A,
+          actorUserId: ADMIN_ID,
+        }),
+      );
+      expect(sessionRepo.delete).not.toHaveBeenCalled();
+    });
+
+    it('공유(site NULL) 세트는 어느 사이트로도 만들 수 있다', async () => {
+      await expect(service.createSession(admin, { siteId: SITE_B, templateSetId: TS_SHARED })).resolves.toMatchObject({
+        siteId: SITE_B,
+        templateSetId: TS_SHARED,
+      });
+    });
+
+    it('다른 사이트의 세트는 400 TEMPLATE_SET_SITE_MISMATCH — 세션을 만들지 않는다', async () => {
+      const e = await httpError(service.createSession(admin, { siteId: SITE_A, templateSetId: TS_B }));
+      expect(e.status).toBe(400);
+      expect(e.body.code).toBe('TEMPLATE_SET_SITE_MISMATCH');
+      expect(editSessions.create).not.toHaveBeenCalled();
+      expect(audit.recordOrThrow).not.toHaveBeenCalled();
+    });
+
+    it('없는 사이트 404 SITE_NOT_FOUND · 없는 세트 404 TEMPLATE_SET_NOT_FOUND', async () => {
+      const a = await httpError(service.createSession(admin, { siteId: MISSING, templateSetId: TS_A }));
+      expect(a.status).toBe(404);
+      expect(a.body.code).toBe('SITE_NOT_FOUND');
+      const b = await httpError(service.createSession(admin, { siteId: SITE_A, templateSetId: MISSING }));
+      expect(b.status).toBe(404);
+      expect(b.body.code).toBe('TEMPLATE_SET_NOT_FOUND');
+      expect(editSessions.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['MANAGER', { id: ADMIN_ID, role: 'MANAGER' }],
+      ['SITE_ADMIN(자기 사이트여도)', { id: SITE_USER, role: 'SITE_ADMIN' }],
+      ['SITE_MANAGER', { id: SITE_USER, role: 'SITE_MANAGER' }],
+    ])('%s 는 403 STAFF_CREATE_NOT_ALLOWED', async (_l, user) => {
+      const e = await httpError(service.createSession(user, body));
+      expect(e.status).toBe(403);
+      expect(e.body.code).toBe('STAFF_CREATE_NOT_ALLOWED');
+      expect(editSessions.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['shop-session 토큰', { userId: '777', role: 'customer', source: 'shop', siteId: SITE_A }],
+      ['운영자 토큰', { id: ADMIN_ID, role: 'ADMIN', source: 'partner_operator' }],
+    ])('%s 는 403 STAFF_ROLE_REQUIRED', async (_l, user) => {
+      const e = await httpError(service.createSession(user, body));
+      expect(e.status).toBe(403);
+      expect(e.body.code).toBe('STAFF_ROLE_REQUIRED');
+      expect(editSessions.create).not.toHaveBeenCalled();
+    });
+
+    it('본문 metadata 의 서버 소유 키(staffCreated·launch·productProfile)는 버리고 서버 표시만 남긴다', async () => {
+      await service.createSession(admin, {
+        ...body,
+        mode: 'cover',
+        orderSeqno: 42,
+        metadata: { staffCreated: { actorUserId: 'forged' }, launch: { env: 'live' }, productProfile: { kind: 'x' }, note: 'ok' },
+      });
+      const [dto] = editSessions.create.mock.calls[0] as unknown as [Record<string, unknown>];
+      const md = dto.metadata as Record<string, unknown>;
+      expect(md.note).toBe('ok');
+      expect(md.launch).toBeUndefined();
+      expect(md.productProfile).toBeUndefined();
+      expect((md.staffCreated as Record<string, unknown>).actorUserId).toBe(ADMIN_ID);
+      expect(dto).toMatchObject({ mode: 'cover', orderSeqno: 42 });
+    });
+
+    it('감사 실패 → 만든 세션을 지우고 503 STAFF_AUDIT_UNAVAILABLE', async () => {
+      audit.recordOrThrow.mockRejectedValueOnce(new Error('db down'));
+      const e = await httpError(service.createSession(admin, body));
+      expect(e.status).toBe(503);
+      expect(e.body.code).toBe('STAFF_AUDIT_UNAVAILABLE');
+      expect(sessionRepo.delete).toHaveBeenCalledWith({ id: NEW_SESSION });
+    });
+  });
+
   describe('editor-session', () => {
     it('파일 복구 → staff-baseline → 발급 순서, 권한 만료 상한 = 보관 종료', async () => {
       const out = await service.openEditorSession(admin, S_A, { allowDelete: true, ttlSeconds: 600, reason: 'CS' });

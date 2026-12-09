@@ -214,6 +214,7 @@ export function photoJpegRevisionRequestId(revision: number): string {
  *  - `launch`   : 파트너 v1 런처 스탬프(via/env/requestId/launchedAt) — deliverables/synthesize 의 사이트·env 판정 근거
  *  - `revision` : 산출 회차(complete·재합성마다 서버가 +1) — 재합성 requestId 멱등 키
  *  - `production` : 운영자 제작 메모(서버/운영 콘솔만) + `production.sheetMap`(완료 시 sheet-map 발행 실패 기록, 아래)
+ *  - `staffCreated` : 관리자 생성 표시(actorUserId·createdAt·reason) — 관리자 세션 생성 API 만 쓴다
  *  - `productProfile` : 템플릿셋 상품 프로파일 스냅샷 — 클라이언트가 쓰면 NULL 세트에서
  *    copies 상한·sheet-map 모드를 스스로 정의할 수 있어 서버가 소유한다. 세션 생성·metadata PATCH·완료 때 서버가 템플릿셋
  *    현재 프로파일로 (재)기록하고, 세트 프로파일이 NULL 이거나 템플릿셋이 없으면(NotFound) 키를 제거한다
@@ -223,7 +224,17 @@ export function photoJpegRevisionRequestId(revision: number): string {
  * 서버가 만든 값을 서비스 create 로 직접 넘긴다.
  * 편집기·호스트의 PATCH 가 이 키를 보내도 무시하고 기존 값을 유지한다(test 세션의 live 위장·revision 위조 방지).
  */
-export const SESSION_METADATA_SERVER_OWNED_KEYS = ['launch', 'revision', 'production', 'productProfile', SESSION_LOCK_METADATA_KEY] as const;
+/** 관리자 생성 표시 — POST /admin/edit-data/sessions 만 쓴다(서버 소유, 2026-12-09 ADDITIVE) */
+export const SESSION_STAFF_CREATED_METADATA_KEY = 'staffCreated';
+
+export const SESSION_METADATA_SERVER_OWNED_KEYS = [
+  'launch',
+  'revision',
+  'production',
+  'productProfile',
+  SESSION_LOCK_METADATA_KEY,
+  SESSION_STAFF_CREATED_METADATA_KEY,
+] as const;
 
 export function mergeSessionMetadata(
   existing: Record<string, any> | null | undefined,
@@ -474,9 +485,13 @@ export class EditSessionsService {
    * - EVENT evt_purge_expired_guest_sessions (1h 주기) 가 만료 시 DELETE.
    * - 회원 전환은 저장(편집완료) 시점에 별도 흐름. 본 메서드는 발급만.
    */
-  async create(dto: CreateEditSessionDto): Promise<EditSessionEntity> {
+  async create(
+    dto: CreateEditSessionDto,
+    opts: { staffCreated?: boolean } = {},
+  ): Promise<EditSessionEntity> {
     // 게스트 모드: orderSeqno/memberSeqno 미전송 시 0 / null. token 발급.
-    const isGuest = !!dto.asGuest || (!dto.memberSeqno && !dto.orderSeqno);
+    // 관리자 생성(opts.staffCreated)은 회원·주문 번호가 0 이어도 게스트 토큰을 만들지 않는다(24h 퍼지 대상 아님).
+    const isGuest = !opts.staffCreated && (!!dto.asGuest || (!dto.memberSeqno && !dto.orderSeqno));
     const guestToken = isGuest ? randomUUID() : null;
     const guestExpiresAt = isGuest ? new Date(Date.now() + 24 * 60 * 60 * 1000) : null;
 

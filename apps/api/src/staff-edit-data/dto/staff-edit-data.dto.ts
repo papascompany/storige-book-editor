@@ -8,6 +8,7 @@ import {
   IsIn,
   IsInt,
   IsISO8601,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -111,6 +112,56 @@ export class StaffEditorSessionDto {
   reason?: string;
 }
 
+/** 관리자 시험 세션 생성에 쓸 수 있는 편집 모드(spread 는 완료 경로가 달라 제외) */
+export const STAFF_CREATE_SESSION_MODES = ['cover', 'content', 'both', 'template'] as const;
+export type StaffCreateSessionMode = (typeof STAFF_CREATE_SESSION_MODES)[number];
+
+/**
+ * POST /admin/edit-data/sessions (2026-12-09, ADDITIVE) — 전역 관리자(ADMIN·SUPER_ADMIN)가 사이트를 지정해
+ * 편집 세션을 만든다. 회원 번호·callbackUrl·파일 id 는 받지 않는다(고객 대리 생성·외부 콜백 차단).
+ */
+export class StaffCreateSessionDto {
+  @ApiProperty({ description: '세션을 만들 사이트 id(존재해야 한다)' })
+  @IsUUID()
+  siteId!: string;
+
+  @ApiProperty({ description: '템플릿 세트 id — 그 사이트 소속이거나 공유(site 없음) 세트만' })
+  @IsUUID()
+  templateSetId!: string;
+
+  @ApiPropertyOptional({ enum: STAFF_CREATE_SESSION_MODES, default: 'both' })
+  @IsOptional()
+  @IsIn(STAFF_CREATE_SESSION_MODES)
+  mode?: StaffCreateSessionMode;
+
+  @ApiPropertyOptional({ default: 0, minimum: 0, description: '주문 번호(시험용, 미지정 0)' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  orderSeqno?: number;
+
+  @ApiPropertyOptional({ description: '초기 metadata(서버 소유 키는 버린다)' })
+  @IsOptional()
+  @IsObject()
+  metadata?: Record<string, unknown>;
+
+  @ApiPropertyOptional({ maxLength: 200 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  reason?: string;
+}
+
+export interface StaffCreateSessionResponse {
+  success: true;
+  sessionId: string;
+  siteId: string;
+  templateSetId: string;
+  status: string;
+  mode: string;
+}
+
 /** siteId·callbackUrl 은 받지 않는다 — 잡 사이트는 서버가 세션에서 읽는다 */
 export class StaffSynthesizeDto {
   @ApiPropertyOptional({ enum: STAFF_OUTPUT_MODES, description: '미지정 = 세트 설정' })
@@ -210,6 +261,8 @@ export interface StaffSessionItem {
   retention: StaffRetentionView;
   staffEditedAfterComplete: boolean;
   canDelete: boolean;
+  /** 관리자가 POST /admin/edit-data/sessions 로 만든 세션(metadata.staffCreated, 2026-12-09 ADDITIVE) */
+  staffCreated: boolean;
 }
 
 export interface StaffSessionListResponse {
