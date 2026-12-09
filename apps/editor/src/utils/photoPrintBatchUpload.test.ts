@@ -16,7 +16,7 @@ function deps(over: Partial<PhotoPrintBatchDeps>): PhotoPrintBatchDeps {
   return {
     selectFiles: async () => [],
     checkLimit: () => true,
-    checkFile: () => true,
+    prepareFile: async (f: File) => f,
     register: async (f) => meta(f.name),
     autofill: async (photos) => fill({ filledCount: photos.length }),
     ...over,
@@ -63,7 +63,7 @@ describe('runPhotoPrintBatchUpload', () => {
     const autofill = vi.fn(async (photos: ExternalPhoto[]) => fill({ filledCount: photos.length }))
     const r = await runPhotoPrintBatchUpload(deps({
       selectFiles: async () => [file('big.jpg'), file('fail.jpg'), file('ok.jpg')],
-      checkFile: (f) => f.name !== 'big.jpg',
+      prepareFile: async (f: File) => (f.name !== 'big.jpg' ? f : null),
       register: async (f) => (f.name === 'fail.jpg' ? undefined : meta(f.name)),
       autofill,
     }))

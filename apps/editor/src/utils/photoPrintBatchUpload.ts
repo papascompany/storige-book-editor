@@ -19,7 +19,8 @@ export interface PhotoPrintBatchDeps {
   /** 선택 직후 한도 검사(maxPhotos/maxMb). false 면 중단 — 토스트는 호출된 쪽이 띄운다 */
   checkLimit: (files: File[]) => boolean
   /** 파일별 검사(모바일 용량 등). false 인 파일만 건너뛴다 */
-  checkFile: (file: File) => boolean
+  /** 업로드 직전 준비(터치 기기 큰 사진 축소) — null 이면 건너뜀 */
+  prepareFile: (file: File) => Promise<File | null>
   /** storage 등록. 실패면 undefined */
   register: (file: File) => Promise<UploadedPhotoMeta | undefined>
   /** 등록된 사진으로 빈 사진틀 채우기 */
@@ -53,11 +54,12 @@ export async function runPhotoPrintBatchUpload(deps: PhotoPrintBatchDeps): Promi
   const metas: UploadedPhotoMeta[] = []
   // 순차 등록 — 공개 업로드 경로는 IP 당 분당 횟수 제한이 있어 동시 요청으로 몰지 않는다.
   for (const file of files) {
-    if (!deps.checkFile(file)) {
+    const prepared = await deps.prepareFile(file)
+    if (!prepared) {
       skipped++
       continue
     }
-    const meta = await deps.register(file)
+    const meta = await deps.register(prepared)
     if (meta?.url) metas.push(meta)
     else uploadFailed++
   }

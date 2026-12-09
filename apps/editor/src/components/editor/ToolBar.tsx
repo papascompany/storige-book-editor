@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
-import { useImageStore, checkMobileFileSize, currentPhotoPrintPhotoCount } from '@/stores/useImageStore'
+import { useImageStore, prepareMobileUploadFile, currentPhotoPrintPhotoCount } from '@/stores/useImageStore'
 import { SelectionType, ImageProcessingPlugin, core, selectFiles } from '@storige/canvas-core'
 import { autofillPhotosIntoFrames } from '@/utils/photoPlacement'
 import { checkPhotoPrintUploadLimit } from '@/utils/photoPrintUpload'
@@ -121,7 +121,7 @@ export default function ToolBar({ horizontal = false }: ToolBarProps) {
       const result = await runPhotoPrintBatchUpload({
         selectFiles: async () => Array.from((await selectFiles({ accept: 'image/*', multiple: true })) ?? []),
         checkLimit: (files) => checkPhotoPrintUploadLimit(files, currentPhotoPrintPhotoCount()),
-        checkFile: (file) => checkMobileFileSize(file),
+        prepareFile: (file) => prepareMobileUploadFile(file),
         register: (file) => useImageStore.getState().registerUploadedPhoto(file),
         autofill: async (photos) => {
           const allCanvas = useAppStore.getState().allCanvas

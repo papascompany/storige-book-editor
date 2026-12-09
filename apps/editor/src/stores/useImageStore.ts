@@ -23,6 +23,7 @@ import { requestCutout } from '@/api/cutout'
 import { CUTTING_LINE_CONFIG } from '@/constants/cutting'
 import { showToast } from '@/stores/useToastStore'
 import { parsePhotoExif } from '@/utils/photoAutofill'
+import { prepareTouchUpload, exifSourceOf, MAX_INPUT_BYTES, MOBILE_MAX_FILE_BYTES, type PrepareRejectReason } from '@/utils/mobileImagePrep'
 import { resolveAssetUrl } from '@/utils/resolveAssetUrl'
 import type { UploadedPhotoMeta } from '@/utils/photoPlacement'
 import { isPhotoPrintProfile } from '@/utils/productProfile'
@@ -34,33 +35,37 @@ import { usePhotoPrintStore } from '@/stores/usePhotoPrintStore'
 const ENABLE_IMAGE_PROCESSING = import.meta.env.VITE_ENABLE_IMAGE_PROCESSING !== 'false'
 
 // 모바일/터치 환경에서는 retina(DPR=3) 캔버스에 대용량 이미지 추가 시 메모리 hit이 매우 큼.
-// 4MB 이상 파일은 사전 차단해 iOS Safari 페이지 크래시 방지 (사용자 보고 대응).
+// 종전에는 4MB 초과 파일을 사전 차단했으나(iOS Safari 크래시 방지), 휴대폰 사진 대부분이 4MB 를
+// 넘어 고객이 사진을 넣지 못했다 → 큰 사진은 긴 변 3000px 로 줄여서 받는다(utils/mobileImagePrep).
 function isTouchEnv(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false
   try { return window.matchMedia('(pointer: coarse)').matches } catch { return false }
 }
 const TOUCH_ENV = isTouchEnv()
-const MOBILE_MAX_FILE_BYTES = 4 * 1024 * 1024 // 4MB
-const MOBILE_MAX_FILE_LABEL = '4MB'
 
 /**
- * 모바일 환경에서 파일 크기 사전 가드.
- * - 데스크톱: 항상 허용
- * - 모바일: MOBILE_MAX_FILE_BYTES 초과 시 toast 안내 + false 반환 (호출자가 abort)
+ * 업로드 직전 준비 — 데스크톱은 원본 그대로, 터치 기기는 큰 사진을 줄인 File 로 바꿔 돌려준다.
+ * 줄일 수 없거나(gif 등·디코딩 실패·40MB 초과) 실패하면 안내 toast 후 null(호출자가 abort).
  *
- * 모양컷(AppClipping) 업로드 경로에도 배선하기 위해 export —
- * 이 경로에 가드가 없으면 12MP 원본이 배경제거 파이프에 직행한다.
+ * 모양컷(AppClipping)·사진인화 일괄 업로드 경로에도 배선한다 —
+ * 가드가 없으면 12MP 원본이 배경제거 파이프·레티나 캔버스에 직행한다.
+ * 축소본의 촬영일·GPS 는 exifSourceOf(file) 로 원본에서 읽는다.
  */
-export function checkMobileFileSize(file: File): boolean {
-  if (!TOUCH_ENV) return true
-  if (file.size <= MOBILE_MAX_FILE_BYTES) return true
+export async function prepareMobileUploadFile(file: File): Promise<File | null> {
+  if (!TOUCH_ENV) return file
+  const r = await prepareTouchUpload(file)
+  if (r.ok === true) return r.file
+  // strictNullChecks 꺼진 설정에서는 판별 유니온이 좁혀지지 않아 명시 단언
+  const reason = (r as { reason: PrepareRejectReason }).reason
   const sizeMb = (file.size / 1024 / 1024).toFixed(1)
-  showToast(
-    `이미지가 너무 큽니다 (${sizeMb}MB). 모바일에선 ${MOBILE_MAX_FILE_LABEL} 이하만 지원합니다. 갤러리에서 더 작은 파일을 선택해주세요.`,
-    'error',
-    5000
-  )
-  return false
+  const message =
+    reason === 'too-large-input'
+      ? `사진이 너무 큽니다 (${sizeMb}MB). ${Math.round(MAX_INPUT_BYTES / 1024 / 1024)}MB 이하 사진을 선택해주세요.`
+      : reason === 'unsupported'
+        ? `이 형식은 휴대폰에서 ${Math.round(MOBILE_MAX_FILE_BYTES / 1024 / 1024)}MB 이하만 올릴 수 있습니다 (${sizeMb}MB). JPG·PNG 사진을 선택해주세요.`
+        : '이 사진을 열 수 없습니다. 사진을 JPG 로 저장한 뒤 다시 선택해주세요.'
+  showToast(message, 'error', 5000)
+  return null
 }
 
 // ─── 사진인화 보조 — 프로파일 NULL 세트에서는 전부 no-op/바이트 동일 ───────────────
@@ -492,7 +497,7 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
   // 원본 File 파싱이면 그 경로와 아예 무관해 takenAt/GPS 보존이 구조적으로 보장된다.
   registerUploadedPhoto: async (file: File): Promise<UploadedPhotoMeta | undefined> => {
     try {
-      const exif = await parsePhotoExif(file)
+      const exif = await parsePhotoExif(exifSourceOf(file))
       // storage 업로드 URL 기준(안정 참조). objectURL/dataURL 은 세션 휘발이라
       // 자동편집 결과(fillImage src)의 저장/재편집 라운드트립이 깨진다.
       //
@@ -599,7 +604,7 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
         return undefined
       }
 
-      const file = files[0]
+      let file = files[0]
 
       // 사진인화: 프로파일 업로드 한도(maxPhotos/maxMb) — 프로파일 NULL 세트는 no-op
       if (!checkPhotoPrintUploadLimit(files, currentPhotoCountForLimit(uploaded, get().uploadedPhotoMeta))) return undefined
@@ -613,8 +618,12 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
         return undefined
       }
 
-      // 모바일 메모리 가드 — 4MB 초과 차단 (사용자 보고: iOS Safari 크래시)
-      if (!checkMobileFileSize(file)) return undefined
+      // 모바일 메모리 가드 — 큰 사진은 긴 변 3000px 로 줄여서 받음(iOS Safari 크래시 방지)
+      {
+        const prepared = await prepareMobileUploadFile(file)
+        if (!prepared) return undefined
+        file = prepared
+      }
 
       // 간단한 이미지 로드 (OpenCV 미사용)
       const item = await core.fileToImageSimple(canvas, file)
@@ -690,8 +699,12 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
       const ext = file.name.split('.').pop()?.toLowerCase()
       if (['ai', 'eps', 'pdf'].includes(ext || '')) return undefined
 
-      // 모바일 메모리 가드
-      if (!checkMobileFileSize(file)) return undefined
+      // 모바일 메모리 가드 — 큰 사진은 줄여서 받음
+      {
+        const prepared = await prepareMobileUploadFile(file)
+        if (!prepared) return undefined
+        file = prepared
+      }
 
       const item = await core.fileToImageSimple(canvas, file)
       if (!item) return undefined
@@ -771,13 +784,17 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
         return undefined
       }
 
-      const file = files[0]
+      let file = files[0]
 
       // 사진인화: 프로파일 업로드 한도(maxPhotos/maxMb) — 프로파일 NULL 세트는 no-op
       if (!checkPhotoPrintUploadLimit(files, currentPhotoCountForLimit(uploaded, get().uploadedPhotoMeta))) return undefined
 
-      // 모바일 메모리 가드 — 4MB 초과 차단 (사용자 보고: iOS Safari 크래시)
-      if (!checkMobileFileSize(file)) return undefined
+      // 모바일 메모리 가드 — 큰 사진은 긴 변 3000px 로 줄여서 받음(iOS Safari 크래시 방지)
+      {
+        const prepared = await prepareMobileUploadFile(file)
+        if (!prepared) return undefined
+        file = prepared
+      }
 
       let item: FabricObject | undefined
 
@@ -933,9 +950,11 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
             if (!selectedFiles || selectedFiles.length === 0) {
               return null
             }
-            const selectedFile = selectedFiles[0]
             // 사진인화: 프로파일 업로드 한도(maxPhotos/maxMb) — 프로파일 NULL 세트는 no-op
             if (!checkPhotoPrintUploadLimit(selectedFiles, currentPhotoCountForLimit(get().uploaded, get().uploadedPhotoMeta))) return
+            // 모바일 메모리 가드 — 큰 사진은 줄여서 받음(종전에는 이 경로에 가드가 없어 원본 직행)
+            const selectedFile = await prepareMobileUploadFile(selectedFiles[0])
+            if (!selectedFile) return
             // 프로파일 세트(캘린더·사진인화 등)는 storage 업로드 URL, NULL 세트는 종전 data URL
             const fabricImage = (await get().resolveFrameFillImage(canvas, selectedFile, imagePlugin))?.image
             if (!fabricImage) {
@@ -1048,7 +1067,7 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
     }
     const image = await core.fileToImage(canvas, file, imagePlugin)
     if (!image) return undefined
-    const exif = await parsePhotoExif(file)
+    const exif = await parsePhotoExif(exifSourceOf(file))
     return { image: image as unknown as FabricObject, takenAt: exif.takenAt, uploaded: false }
   },
 
@@ -1274,7 +1293,7 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
       // 그대로 재사용한다(중복 구현 없음).
       const selectedFiles = await selectFiles({ accept: 'image/*', multiple: false })
       if (!selectedFiles || selectedFiles.length === 0) return
-      const selectedFile = selectedFiles[0]
+      let selectedFile = selectedFiles[0]
       // 사진인화: 프로파일 업로드 한도(maxPhotos/maxMb) — 프로파일 NULL 세트는 no-op.
       // 교체(이미 채워진 틀)는 사진 수가 늘지 않으므로 수량 한도에서 1장 빼고 판정한다.
       const photoPrint = isPhotoPrintSession()
@@ -1283,7 +1302,11 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
         const count = currentPhotoCountForLimit(get().uploaded, get().uploadedPhotoMeta) - (replacing ? 1 : 0)
         if (!checkPhotoPrintUploadLimit(selectedFiles, count)) return
       }
-      if (!checkMobileFileSize(selectedFile)) return
+      {
+        const prepared = await prepareMobileUploadFile(selectedFile)
+        if (!prepared) return
+        selectedFile = prepared
+      }
 
       // 프로파일 세트(캘린더·사진인화 등)는 storage 업로드 URL 로 로드(canvasData 에 base64 미포함), NULL 세트는 종전 data URL
       const source = await get().resolveFrameFillImage(canvas, selectedFile, imagePlugin)

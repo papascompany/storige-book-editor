@@ -1,7 +1,7 @@
 import { useCallback, useState, useEffect, useRef } from 'react'
 import { Crop, Trash2 as Trash } from 'lucide-react'
 import { useAppStore } from '@/stores/useAppStore'
-import { useImageStore, currentPhotoPrintPhotoCount } from '@/stores/useImageStore'
+import { useImageStore, currentPhotoPrintPhotoCount, prepareMobileUploadFile } from '@/stores/useImageStore'
 import { useRenderType } from '@/stores/useSettingsStore'
 import { checkPhotoPrintUploadLimit } from '@/utils/photoPrintUpload'
 import { Button } from '@/components/ui/button'
@@ -284,9 +284,11 @@ export default function AppEdit() {
 
     if (!files || files.length === 0) return
 
-    const file = files[0]
     // 사진인화: 프로파일 업로드 한도(maxPhotos/maxMb) — 프로파일 NULL 세트는 no-op
     if (!checkPhotoPrintUploadLimit(files, currentPhotoPrintPhotoCount())) return
+    // 모바일 메모리 가드 — 큰 사진은 줄여서 받음
+    const file = await prepareMobileUploadFile(files[0])
+    if (!file) return
      
     const item = await core.fileToImage(canvas, file, imagePlugin as any)
 
