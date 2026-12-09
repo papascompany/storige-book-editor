@@ -102,6 +102,9 @@ type ProtectedFlags = {
  */
 type AdjustAction = 'enter' | 'exit' | null
 
+/** 틀 안 사진 편집 표시색 — FrameInteractionPlugin.PHOTO_COLOR(사진 테두리·핸들)와 같은 색 */
+const PHOTO_MODE_COLOR = '#B45309'
+
 /**
  * 사진틀 단일 선택 시 「사진 넣기」(빈 틀)·「사진 교체」(채워진 틀) 버튼.
  * 휴대폰은 채워진 틀을 탭해도 파일 창을 바로 열지 않으므로(선택만), 교체 진입로가 여기다.
@@ -120,6 +123,8 @@ interface BarState extends BarPlacement {
   zoom: number | null
   /** 틀 안 사진 편집 중(사진 우선 틀) — 「90° 회전」·「처음 맞춤」 버튼 */
   photoTools: boolean
+  /** 지금 다루는 대상 이름표 — 'frame' 사진틀(틀 색) / 'photo' 틀 안 사진(사진 색, 2026-12-10) */
+  mode: 'frame' | 'photo' | null
   adjust: AdjustAction
   photo: PhotoAction
 }
@@ -226,6 +231,13 @@ export default function ObjectActionBar() {
       zoom = framePlugin.getAdjustZoom?.()?.value ?? null
     }
     if (!showClone && !showDelete && !adjust && !photo) return null
+    // 대상 이름표: 사진 편집 중이면 「사진」, 사진틀 하나를 골랐으면 「사진틀」
+    const mode: BarState['mode'] =
+      adjust === 'exit'
+        ? 'photo'
+        : selection.length === 1 && (selection[0] as { extensionType?: string }).extensionType === 'frame'
+          ? 'frame'
+          : null
 
     // ── 위치: 선택(단일/ActiveSelection) 경계 상단 중앙 → 컨테이너 좌표로 변환 + clamp ──
     const active = (photoFirstAdjust ? adjustFrame : null) ?? canvas.getActiveObject?.() ?? selection[0]
@@ -252,7 +264,7 @@ export default function ObjectActionBar() {
     const rawY = offsetY + rect.top - BAR_GAP_PX
     const { x, y } = clampBarPosition(rawX, rawY, containerW, containerH, estBarWidth, estBarHeight)
 
-    return { x: Math.round(x), y: Math.round(y), showClone, showDelete, adjust, photo, deletePhotoOnly: keepFrame || keepAdjust, zoom, photoTools: photoFirstAdjust }
+    return { x: Math.round(x), y: Math.round(y), showClone, showDelete, adjust, photo, deletePhotoOnly: keepFrame || keepAdjust, zoom, photoTools: photoFirstAdjust, mode }
   }, [canvas, editMode, getPlugin, estBarWidth, estBarHeight])
 
   useEffect(() => {
@@ -283,6 +295,7 @@ export default function ObjectActionBar() {
           prev.deletePhotoOnly === next.deletePhotoOnly &&
           prev.zoom === next.zoom &&
           prev.photoTools === next.photoTools &&
+          prev.mode === next.mode &&
           prev.adjust === next.adjust &&
           prev.photo === next.photo
         ) {
@@ -397,6 +410,20 @@ export default function ObjectActionBar() {
         className="absolute pointer-events-auto flex items-center gap-1 rounded-lg bg-editor-panel border border-editor-border shadow-md p-1"
         style={{ left: bar.x, top: bar.y, transform: 'translate(-50%, -100%)' }}
       >
+        {bar.mode && (
+          <span
+            data-testid="object-action-bar-mode"
+            className={`flex items-center gap-1 px-2 text-xs font-medium whitespace-nowrap select-none ${isCoarse ? 'h-11' : 'h-8'}`}
+            style={{ color: bar.mode === 'photo' ? PHOTO_MODE_COLOR : undefined }}
+          >
+            <span
+              aria-hidden="true"
+              className={`inline-block h-2 w-2 rounded-full ${bar.mode === 'frame' ? 'bg-editor-accent' : ''}`}
+              style={bar.mode === 'photo' ? { background: PHOTO_MODE_COLOR } : undefined}
+            />
+            <span className={bar.mode === 'frame' ? 'text-editor-accent' : undefined}>{bar.mode === 'photo' ? '사진' : '사진틀'}</span>
+          </span>
+        )}
         {bar.photo && (
           <button
             type="button"
@@ -411,13 +438,13 @@ export default function ObjectActionBar() {
         {bar.adjust === 'enter' && (
           <button
             type="button"
-            aria-label="사진 맞춤"
-            title="틀 안 사진 위치·크기 맞추기"
+            aria-label="사진 편집"
+            title="틀 안 사진 위치·크기·회전 편집"
             onClick={handleAdjust}
             className={`${buttonClass} gap-1 !w-auto px-2 text-xs font-medium whitespace-nowrap`}
           >
             <Move className={isCoarse ? 'h-5 w-5' : 'h-4 w-4'} />
-            <span>사진 맞춤</span>
+            <span>사진 편집</span>
           </button>
         )}
         {bar.zoom !== null && (
@@ -464,7 +491,7 @@ export default function ObjectActionBar() {
         {bar.adjust === 'exit' && (
           <button
             type="button"
-            aria-label="사진 맞춤 완료"
+            aria-label="사진 편집 완료"
             onClick={handleAdjust}
             className={`${buttonClass} gap-1 !w-auto px-2 text-xs font-medium whitespace-nowrap text-editor-accent`}
           >

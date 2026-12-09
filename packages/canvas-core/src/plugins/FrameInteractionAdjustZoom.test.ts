@@ -101,7 +101,7 @@ describe('FrameInteractionPlugin 틀 안 사진 확대', () => {
     const { plugin, frame, photo, delegate } = setup()
     plugin.enterAdjust(frame as never)
     expect(delegate().isActive()).toBe(true)
-    expect(photo.hasControls).toBe(false)
+    expect(photo.hasControls).toBe(true) // 사진 색 모서리 핸들(2026-12-10)
     plugin.zoomAdjustBy(2)
     expect(photo.scaleX).toBeCloseTo(1)
     expect(photo.scaleY).toBeCloseTo(1)
@@ -141,12 +141,15 @@ describe('FrameInteractionPlugin 틀 안 사진 확대', () => {
     expect((canvas.fire as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe('object:modified')
   })
 
-  it('고객 화면의 일반 사진틀(캘린더 등)도 사진 우선 — 위임 활성·이동 보정·핸들 숨김(2026-12-10)', () => {
+  it('고객 화면의 일반 사진틀(캘린더 등)도 사진 우선 — 위임 활성·이동 보정·사진 색 모서리 핸들(2026-12-10)', () => {
     const { plugin, frame, photo, emit, delegate } = setup()
     delete (frame as Record<string, unknown>).__keepFrame
     plugin.enterAdjust(frame as never)
     expect(delegate().isActive()).toBe(true)
-    expect(photo.hasControls).toBe(false)
+    expect(photo.hasControls).toBe(true)
+    expect(photo.borderColor).toBe(FrameInteractionPlugin.PHOTO_COLOR)
+    expect(photo.cornerStrokeColor).toBe(FrameInteractionPlugin.PHOTO_COLOR)
+    expect(photo.lockUniScaling).toBe(true)
     photo.left = 400
     emit('object:moving', { target: photo })
     expect(photo.left).toBe(250)
@@ -161,6 +164,20 @@ describe('FrameInteractionPlugin 틀 안 사진 확대', () => {
     photo.left = 400
     emit('object:moving', { target: photo })
     expect(photo.left).toBe(400)
+  })
+})
+
+describe('FrameInteractionPlugin 사진 핸들(2026-12-10)', () => {
+  it('핸들로 틀보다 작게 줄이고 놓으면 꽉 채움으로 되돌리고, 끝내면 핸들 모양을 원래대로', () => {
+    const { plugin, frame, photo, emit } = setup()
+    plugin.enterAdjust(frame as never)
+    photo.scaleX = 0.2
+    photo.scaleY = 0.2
+    emit('object:modified', { target: photo })
+    expect(Number(photo.scaleX)).toBeCloseTo(0.375, 6)
+    plugin.exitAdjust()
+    expect(photo).not.toHaveProperty('borderColor')
+    expect(photo).not.toHaveProperty('lockUniScaling')
   })
 })
 

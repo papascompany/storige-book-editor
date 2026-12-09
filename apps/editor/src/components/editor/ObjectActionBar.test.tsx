@@ -358,7 +358,7 @@ describe('ObjectActionBar — 사진틀 「사진 맞춤」', () => {
     fakeFramePlugin = fp
     wire([frame])
     render(<ObjectActionBar />)
-    fireEvent.click(screen.getByLabelText('사진 맞춤'))
+    fireEvent.click(screen.getByLabelText('사진 편집'))
     expect(fp.enterAdjust).toHaveBeenCalledWith(frame)
   })
 
@@ -367,7 +367,7 @@ describe('ObjectActionBar — 사진틀 「사진 맞춤」', () => {
     wire([makeObj({ id: 'frame-1', movable: false, deleteable: false })])
     render(<ObjectActionBar />)
     expect(barQuery()).toBeInTheDocument()
-    expect(screen.getByLabelText('사진 맞춤')).toBeInTheDocument()
+    expect(screen.getByLabelText('사진 편집')).toBeInTheDocument()
     expect(screen.queryByLabelText('복제')).toBeNull()
     expect(screen.queryByLabelText('삭제')).toBeNull()
   })
@@ -376,7 +376,7 @@ describe('ObjectActionBar — 사진틀 「사진 맞춤」', () => {
     fakeFramePlugin = makeFramePlugin(['frame-1'])
     wire([makeObj({ id: 'frame-1' }), makeObj({ id: 'obj-2' })])
     render(<ObjectActionBar />)
-    expect(screen.queryByLabelText('사진 맞춤')).toBeNull()
+    expect(screen.queryByLabelText('사진 편집')).toBeNull()
   })
 
   it('adjust 중 → 「완료」만 노출, 누르면 exitAdjust', () => {
@@ -386,7 +386,7 @@ describe('ObjectActionBar — 사진틀 「사진 맞춤」', () => {
     render(<ObjectActionBar />)
     expect(screen.queryByLabelText('복제')).toBeNull()
     expect(screen.queryByLabelText('삭제')).toBeNull()
-    fireEvent.click(screen.getByLabelText('사진 맞춤 완료'))
+    fireEvent.click(screen.getByLabelText('사진 편집 완료'))
     expect(fp.exitAdjust).toHaveBeenCalled()
   })
 })
@@ -411,7 +411,7 @@ describe('ObjectActionBar — 사진틀 「사진 넣기」·「사진 교체」
     wire([frame])
     const { unmount } = render(<ObjectActionBar />)
     expect(screen.getByLabelText('사진 교체')).toBeTruthy()
-    expect(screen.getByLabelText('사진 맞춤')).toBeTruthy()
+    expect(screen.getByLabelText('사진 편집')).toBeTruthy()
     unmount()
 
     const locked = makeObj({ id: 'frame-2', contentEditable: false, _openFramePicker: vi.fn(async () => true) } as Partial<FakeObj>)
@@ -479,7 +479,8 @@ describe('ObjectActionBar — 사진인화 사진 편집 중', () => {
     expect(Number(slider.value)).toBe(2)
     fireEvent.change(slider, { target: { value: '3' } })
     expect(fp.setAdjustZoom).toHaveBeenCalledWith(3)
-    expect(screen.getByLabelText('사진 맞춤 완료')).toBeTruthy()
+    expect(screen.getByTestId('object-action-bar-mode').textContent).toBe('사진') // 대상 이름표(2026-12-10)
+    expect(screen.getByLabelText('사진 편집 완료')).toBeTruthy()
     expect(screen.queryByLabelText('복제')).toBeNull()
 
     fireEvent.click(screen.getByLabelText('사진 교체'))
@@ -497,6 +498,6 @@ describe('ObjectActionBar — 사진인화 사진 편집 중', () => {
     render(<ObjectActionBar />)
     expect(screen.queryByLabelText('사진 확대')).toBeNull()
     expect(screen.queryByLabelText('사진 삭제')).toBeNull()
-    expect(screen.getByLabelText('사진 맞춤 완료')).toBeTruthy()
+    expect(screen.getByLabelText('사진 편집 완료')).toBeTruthy()
   })
 })

@@ -49,6 +49,8 @@ class FrameInteractionPlugin extends PluginBase {
   private readonly _boundDblClick: (e: fabric.IEvent) => void
   private readonly _boundMouseDown: (e: fabric.IEvent) => void
   private readonly _boundSelectionCleared: () => void
+  private readonly _boundAdjustModified: (e: fabric.IEvent) => void
+  private readonly _boundAfterRender: (e: fabric.IEvent) => void
   private _boundKeyDown: ((e: KeyboardEvent) => void) | null = null
 
   constructor(canvas: fabric.Canvas, editor: Editor, options: PluginOption) {
@@ -60,6 +62,8 @@ class FrameInteractionPlugin extends PluginBase {
     this._boundDblClick = this._onDblClick.bind(this)
     this._boundMouseDown = this._onMouseDown.bind(this)
     this._boundSelectionCleared = this._onSelectionCleared.bind(this)
+    this._boundAdjustModified = this._onAdjustModified.bind(this)
+    this._boundAfterRender = this._onAfterRender.bind(this)
 
     canvas.on('before:transform', this._boundBeforeTransform)
     canvas.on('object:moving', this._boundTransform)
@@ -70,6 +74,8 @@ class FrameInteractionPlugin extends PluginBase {
     canvas.on('mouse:dblclick', this._boundDblClick)
     canvas.on('mouse:down', this._boundMouseDown)
     canvas.on('selection:cleared', this._boundSelectionCleared)
+    canvas.on('object:modified', this._boundAdjustModified)
+    canvas.on('after:render', this._boundAfterRender)
     // WorkspacePlugin 이 휠·핀치를 페이지 확대 대신 사진 확대로 넘길 수 있게 캔버스에 위임 객체를 둔다(플러그인 간 직접 참조 없음)
     ;(canvas as unknown as { __frameAdjust?: unknown }).__frameAdjust = {
       // 고객 편집의 사진틀 사진 편집 중(2026-12-10 — 사진인화 고정 틀에서 모든 사진틀로 확대). 템플릿 편집(editMode)은 종전 페이지 확대
@@ -467,6 +473,109 @@ class FrameInteractionPlugin extends PluginBase {
     ;(fore as unknown as fabric.Object).set({ scaleX: min, scaleY: (Number(fore.scaleY) || sx) * k })
   }
 
+  /** 틀 안 사진 편집 표시색(테두리·핸들) — 틀(브랜드색)과 구분 */
+  static readonly PHOTO_COLOR = '#F59E0B'
+  /** 틀 밖으로 나간 사진의 투명도(화면 전용) */
+  static readonly OUTSIDE_ALPHA = 0.35
+
+  /** 핸들로 크기를 바꾼 뒤(놓을 때) 틀을 다 덮지 못하면 꽉 채움으로 키우고, 빈 곳이 없게 위치를 보정한다 */
+  private _onAdjustModified(e: fabric.IEvent) {
+    const pair = this._adjustPair()
+    if (!pair || !this.isPhotoFirstFrame(pair.frame)) return
+    if (e.target !== (pair.fore as unknown as fabric.Object)) return
+    this._ensureCover(pair.frame, pair.fore)
+    this._clampToWindow(pair.frame, pair.fore)
+    ;(pair.fore as unknown as fabric.Object).setCoords()
+    this._canvas.requestRenderAll()
+  }
+
+  /** 창(사진 clipPath, 없으면 틀)의 네 꼭짓점(캔버스 좌표) */
+  private _windowCorners(frame: fabric.Object, fore: AnyObj): Array<{ x: number; y: number }> | null {
+    const cp = fore.clipPath as fabric.Object | undefined
+    const box = cp && (cp as AnyObj).absolutePositioned ? cp : frame
+    const util = fabric.util as unknown as {
+      transformPoint?: (p: { x: number; y: number }, m: number[]) => { x: number; y: number }
+    }
+    if (typeof box.calcTransformMatrix !== 'function' || typeof util.transformPoint !== 'function') return null
+    const m = box.calcTransformMatrix()
+    const w = (Number(box.width) || 0) / 2
+    const h = (Number(box.height) || 0) / 2
+    return [
+      [-w, -h],
+      [w, -h],
+      [w, h],
+      [-w, h],
+    ].map(([x, y]) => util.transformPoint!(new fabric.Point(x, y), m))
+  }
+
+  /**
+   * 화면 전용(내보내기·썸네일·PDF 무영향 — 메인 캔버스 컨텍스트에서만): 틀 안 사진 편집 중이면
+   * ① 틀 밖으로 나간 사진을 흐리게 그려 전체 사진을 보며 맞출 수 있게 하고 ② 틀 윤곽을 틀 색 선으로 그린다.
+   */
+  private _onAfterRender(e: fabric.IEvent) {
+    if (!this._adjustFrameId) return
+    const ctx = (e as unknown as { ctx?: CanvasRenderingContext2D }).ctx
+    const main = (this._canvas as unknown as { contextContainer?: CanvasRenderingContext2D }).contextContainer
+    if (!ctx || !main || ctx !== main) return
+    const pair = this._adjustPair()
+    if (!pair || !this.isPhotoFirstFrame(pair.frame)) return
+    const { frame, fore } = pair
+    const corners = this._windowCorners(frame, fore)
+    const vpt = this._canvas.viewportTransform
+    if (!corners || !vpt) return
+    const retina =
+      typeof (this._canvas as unknown as { getRetinaScaling?: () => number }).getRetinaScaling === 'function'
+        ? (this._canvas as unknown as { getRetinaScaling: () => number }).getRetinaScaling()
+        : 1
+    const zoom = Math.abs(vpt[0]) || 1
+    const path = () => {
+      ctx.moveTo(corners[0].x, corners[0].y)
+      for (let i = 1; i < corners.length; i++) ctx.lineTo(corners[i].x, corners[i].y)
+      ctx.closePath()
+    }
+    ctx.save()
+    try {
+      ctx.setTransform(retina, 0, 0, retina, 0, 0)
+      ctx.transform(vpt[0], vpt[1], vpt[2], vpt[3], vpt[4], vpt[5])
+      const el = (fore as AnyObj)._element as (CanvasImageSource & { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number }) | undefined
+      const fo = fore as unknown as fabric.Object
+      if (el && typeof fo.calcTransformMatrix === 'function') {
+        // ① 창 밖만(evenodd) — 창 안은 이미 선명하게 그려져 있다
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(-1e6, -1e6, 2e6, 2e6)
+        path()
+        ctx.clip('evenodd')
+        ctx.globalAlpha = FrameInteractionPlugin.OUTSIDE_ALPHA
+        const m = fo.calcTransformMatrix()
+        ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5])
+        const w = Number(fore.width) || 0
+        const h = Number(fore.height) || 0
+        const ew = Number(el.naturalWidth || el.width) || w
+        const eh = Number(el.naturalHeight || el.height) || h
+        const sx = Math.max(0, Number(fore.cropX) || 0)
+        const sy = Math.max(0, Number(fore.cropY) || 0)
+        if (w > 0 && h > 0) ctx.drawImage(el, sx, sy, Math.min(ew, w), Math.min(eh, h), -w / 2, -h / 2, w, h)
+        ctx.restore()
+      }
+      // ② 틀 윤곽(틀 색)
+      ctx.beginPath()
+      path()
+      ctx.lineWidth = 1.5 / zoom
+      ctx.strokeStyle = ((frame as AnyObj).borderColor as string) || '#2563EB'
+      ctx.stroke()
+    } catch {
+      // 화면 표시용 — 실패해도 편집은 계속
+    } finally {
+      ctx.restore()
+    }
+    // fabric 은 핸들을 after:render 전에 그린다 → 흐린 사진이 핸들을 덮지 않게 핸들을 한 번 더 그린다
+    if (this._canvas.getActiveObject?.() === (fore as unknown as fabric.Object)) {
+      const draw = (this._canvas as unknown as { drawControls?: (c: CanvasRenderingContext2D) => void }).drawControls
+      if (typeof draw === 'function') draw.call(this._canvas, ctx)
+    }
+  }
+
   /** 편집 중인 사진의 틀 */
   getAdjustFrame(): fabric.Object | null {
     return this._adjustPair()?.frame ?? null
@@ -486,12 +595,31 @@ class FrameInteractionPlugin extends PluginBase {
       selectable: fore.selectable,
       evented: fore.evented,
       hasControls: fore.hasControls,
+      borderColor: (fore as AnyObj).borderColor,
+      cornerColor: (fore as AnyObj).cornerColor,
+      cornerStrokeColor: (fore as AnyObj).cornerStrokeColor,
+      lockUniScaling: (fore as AnyObj).lockUniScaling,
+      lockScalingFlip: (fore as AnyObj).lockScalingFlip,
+      controlsVisibility: (fore as AnyObj)._controlsVisibility ? { ...(fore as AnyObj)._controlsVisibility } : undefined,
     }
     ;(frame as AnyObj).__frameAdjustPrevEvented = frame.evented
 
-    // 사진 우선 틀은 핸들 없이 끌기·휠·핀치·슬라이더·버튼으로만 — 핸들로 줄여 창이 비는 것 방지(2026-12-09, 2026-12-10 확대)
+    // 사진 우선 틀(2026-12-10): 틀과 구분되는 주황 테두리·모서리 핸들(비율 유지 크기 조절만, 변·회전 핸들 없음).
+    // 틀 밖으로 나간 사진은 흐리게, 틀 윤곽은 틀 색으로 보인다(_onAfterRender, 화면 전용). 놓았을 때 틀을 다 덮지 못하면
+    // 꽉 채움으로 되돌린다(_onAdjustModified). 템플릿 편집(editMode)의 일반 틀은 종전 핸들 그대로.
     const photoFirst = this.isPhotoFirstFrame(frame)
-    fore.set({ selectable: true, evented: true, hasControls: !photoFirst })
+    fore.set({ selectable: true, evented: true, hasControls: true })
+    if (photoFirst) {
+      fore.set({
+        borderColor: FrameInteractionPlugin.PHOTO_COLOR,
+        cornerColor: '#FFFFFF',
+        cornerStrokeColor: FrameInteractionPlugin.PHOTO_COLOR,
+        lockUniScaling: true,
+        lockScalingFlip: true,
+      } as Partial<fabric.Object>)
+      const setVis = (fore as AnyObj).setControlsVisibility as ((v: Record<string, boolean>) => void) | undefined
+      if (typeof setVis === 'function') setVis.call(fore, { mt: false, mb: false, ml: false, mr: false, mtr: false })
+    }
     fore.setCoords()
     frame.set({ evented: false })
     this._canvas.setActiveObject(fore)
@@ -521,13 +649,32 @@ class FrameInteractionPlugin extends PluginBase {
 
     if (fore) {
       const prev = (fore as AnyObj).__frameAdjustPrev as
-        | { selectable?: boolean; evented?: boolean; hasControls?: boolean }
+        | {
+            selectable?: boolean
+            evented?: boolean
+            hasControls?: boolean
+            borderColor?: string
+            cornerColor?: string
+            cornerStrokeColor?: string
+            lockUniScaling?: boolean
+            lockScalingFlip?: boolean
+            controlsVisibility?: Record<string, boolean>
+          }
         | undefined
       fore.set({
         selectable: prev?.selectable ?? false,
         evented: prev?.evented ?? false,
         hasControls: prev?.hasControls ?? true,
       })
+      if (prev) {
+        // 편집 중에만 쓴 사진 핸들 모양을 되돌린다(인스턴스 값이 없던 속성은 지워 prototype 기본값으로)
+        for (const k of ['borderColor', 'cornerColor', 'cornerStrokeColor', 'lockUniScaling', 'lockScalingFlip'] as const) {
+          if (prev[k] === undefined) delete (fore as AnyObj)[k]
+          else (fore as Record<string, unknown>)[k] = prev[k]
+        }
+        if (prev.controlsVisibility) (fore as AnyObj)._controlsVisibility = prev.controlsVisibility
+        else delete (fore as AnyObj)._controlsVisibility
+      }
       delete (fore as AnyObj).__frameAdjustPrev
       fore.setCoords()
     }
@@ -583,6 +730,8 @@ class FrameInteractionPlugin extends PluginBase {
     c.off('mouse:dblclick', this._boundDblClick)
     c.off('mouse:down', this._boundMouseDown)
     c.off('selection:cleared', this._boundSelectionCleared)
+    c.off('object:modified', this._boundAdjustModified)
+    c.off('after:render', this._boundAfterRender)
     delete (c as unknown as { __frameAdjust?: unknown }).__frameAdjust
     if (this._boundKeyDown) {
       window.removeEventListener('keydown', this._boundKeyDown)
