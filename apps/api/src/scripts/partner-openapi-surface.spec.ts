@@ -104,12 +104,13 @@ describe('Partner API v1 — OpenAPI export 커버리지 계약', () => {
   });
 
   describe('스냅샷 — 현 v1 표면 규모', () => {
-    it('Stage 3 + P2-b sessions 런처 기준 v1 라우트 25개 / 경로 19개 (증감 시 의도 확인 후 갱신)', () => {
+    it('Stage 3 + P2-b sessions 런처 + 세션 잠금 기준 v1 라우트 27개 / 경로 21개 (증감 시 의도 확인 후 갱신)', () => {
       // 2026-10-18 P2-b: PartnerSessionsController 3라우트(launch·deliverables·synthesize) 추가로 22/16 → 25/19
+      // 2026-12-09: 세션 잠금 2라우트(lock·unlock) 추가로 25/19 → 27/21
       const paths = new Set(discoveredRoutes.map((r) => r.path));
       expect({ routes: discoveredRoutes.length, paths: paths.size }).toEqual({
-        routes: 25,
-        paths: 19,
+        routes: 27,
+        paths: 21,
       });
     });
 

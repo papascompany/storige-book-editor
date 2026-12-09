@@ -1,4 +1,4 @@
-import { Body, Get, Param, Post, Req } from '@nestjs/common';
+import { Body, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { CurrentSite, CurrentSitePayload } from '../auth/decorators/current-site.decorator';
 import { PartnerV1Controller } from '../partner-api/partner-v1.decorator';
@@ -8,8 +8,10 @@ import { PartnerSessionsService } from './partner-sessions.service';
 import { PartnerSessionLaunchDto, PartnerSessionLaunchView } from './dto/partner-session-launch.dto';
 import {
   PartnerSessionDeliverablesView,
+  PartnerSessionLockView,
   PartnerSessionSynthesizeView,
 } from './dto/partner-session-deliverables.dto';
+import { PartnerSessionLockDto } from './dto/partner-session-lock.dto';
 
 /**
  * Partner API v1 — 1-call 런처 컨트롤러.
@@ -64,6 +66,44 @@ export class PartnerSessionsController {
     @Param('id') id: string,
   ): Promise<PartnerSessionDeliverablesView> {
     return this.partnerSessionsService.getDeliverables(site, id);
+  }
+
+  @Post(':id/lock')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: '세션 잠금 — 고객 저장·편집완료·삭제·버전 복원을 막는다(주문 처리 시작 시점에 호출)',
+    description:
+      '잠긴 세션에 고객이 저장·완료하면 409 SESSION_LOCKED. 편집 상태와 무관하게 걸 수 있고, 이미 잠긴 세션은 ' +
+      '최초 잠금 기록을 그대로 돌려준다(멱등). 산출물 조회·재합성은 잠금과 무관하다.',
+  })
+  @ApiResponse({ status: 200, description: '{success,message,data} 봉투 — {sessionId, locked:true, lockedAt, reason}' })
+  @ApiResponse({ status: 400, description: 'ERR_VALIDATION_FAILED — reason 이 문자열이 아니거나 200자 초과' })
+  @ApiResponse({ status: 403, description: 'ERR_FORBIDDEN — 사이트 편집기 키가 아님' })
+  @ApiResponse({ status: 404, description: 'ERR_NOT_FOUND — 없음/타 사이트/런처 세션 아님/env 불일치' })
+  @ApiResponse({ status: 503, description: 'ERR_SERVICE_UNAVAILABLE — PARTNER_SESSION_LAUNCH_ENABLED=off' })
+  async lock(
+    @CurrentSite() site: CurrentSitePayload,
+    @Param('id') id: string,
+    @Body() dto: PartnerSessionLockDto,
+  ): Promise<PartnerSessionLockView> {
+    return this.partnerSessionsService.setLock(site, id, true, dto?.reason ?? null);
+  }
+
+  @Post(':id/unlock')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: '세션 잠금 해제 — 고객이 다시 저장·편집완료할 수 있다(주문 취소·재작업 요청 등)',
+    description: '잠기지 않은 세션도 그대로 성공(멱등).',
+  })
+  @ApiResponse({ status: 200, description: '{success,message,data} 봉투 — {sessionId, locked:false, lockedAt:null, reason:null}' })
+  @ApiResponse({ status: 403, description: 'ERR_FORBIDDEN — 사이트 편집기 키가 아님' })
+  @ApiResponse({ status: 404, description: 'ERR_NOT_FOUND — 없음/타 사이트/런처 세션 아님/env 불일치' })
+  @ApiResponse({ status: 503, description: 'ERR_SERVICE_UNAVAILABLE — PARTNER_SESSION_LAUNCH_ENABLED=off' })
+  async unlock(
+    @CurrentSite() site: CurrentSitePayload,
+    @Param('id') id: string,
+  ): Promise<PartnerSessionLockView> {
+    return this.partnerSessionsService.setLock(site, id, false);
   }
 
   @Post(':id/synthesize')

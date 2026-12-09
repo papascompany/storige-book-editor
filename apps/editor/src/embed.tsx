@@ -139,6 +139,7 @@ import {
   classifyRequestFailure,
   resolveInitFailure,
   resolveTemplateSetLoadFailure,
+  isSessionLockedError,
   saveFailureMessage,
   shouldCreateGuestAfterMemberCreateFailure,
 } from './utils/embedFailurePolicy'
@@ -435,6 +436,11 @@ export interface EditorError {
    * false = 편집 계속 가능(호스트는 닫지 말고 비차단 안내)
    */
   fatal?: boolean
+  /**
+   * SAVE_FAILED 에서만(additive, 2026-12-09): 파트너가 세션을 잠가 서버가 저장·완료를 거부함(409 SESSION_LOCKED).
+   * 다시 시도해도 같은 결과 — 호스트는 주문 처리 중 안내를 띄우고, 필요하면 잠금 해제 후 다시 열게 한다.
+   */
+  locked?: boolean
 }
 
 export interface EditorResult {
@@ -2538,6 +2544,7 @@ function EmbeddedEditor({
             code: 'SAVE_FAILED' as const,
             message: saveFailureMessage(err, 'save'),
             fatal: false,
+            ...(isSessionLockedError(err) ? { locked: true } : {}),
           }
           onError?.(errPayload)
           postToParent(parentOrigin, 'editor.error', errPayload)
@@ -2693,6 +2700,7 @@ function EmbeddedEditor({
             code: 'SAVE_FAILED' as const,
             message: saveFailureMessage(err, 'complete'),
             fatal: false,
+            ...(isSessionLockedError(err) ? { locked: true } : {}),
           }
           onError?.(errPayload)
           postToParent(parentOrigin, 'editor.error', errPayload)
@@ -3172,6 +3180,7 @@ function EmbeddedEditor({
         code: 'SAVE_FAILED' as const,
         message: saveFailureMessage(err, 'complete'),
         fatal: false,
+        ...(isSessionLockedError(err) ? { locked: true } : {}),
       }
       onError?.(errPayload)
       postToParent(parentOrigin, 'editor.error', errPayload)

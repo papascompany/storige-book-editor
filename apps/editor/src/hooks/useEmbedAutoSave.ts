@@ -16,6 +16,7 @@ import { isAutosaveSuspended, deferUntilAutosaveResumed } from '@/utils/autosave
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { Sentry } from '@/lib/sentry'
 import { describeError } from '@/utils/safeErrorLog'
+import { SESSION_LOCKED_MESSAGE, isSessionLockedError } from '@/utils/embedFailurePolicy'
 import {
   shouldOfferRestore,
   type EmbedLocalBackup,
@@ -71,6 +72,8 @@ export function useEmbedAutoSave(config: AutoSaveConfig) {
   // Refs
   const saveTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const isSavingRef = useRef(false)
+  // 파트너 잠금(409 SESSION_LOCKED)을 한 번 받으면 이 화면에서는 더 저장하지 않는다(재시도해도 같은 거부).
+  const sessionLockedRef = useRef(false)
   // suspend 해제 후 지연 재시도가 stale closure 를 잡지 않도록 최신 함수 참조 유지
   const saveToServerRef = useRef<(() => Promise<boolean>) | null>(null)
   const saveToLocalRef = useRef<(() => void) | null>(null)
@@ -377,6 +380,10 @@ export function useEmbedAutoSave(config: AutoSaveConfig) {
    */
   const saveToServer = useCallback(async (): Promise<boolean> => {
     if (!sessionId || isSavingRef.current) return false
+    if (sessionLockedRef.current) {
+      setFailed(SESSION_LOCKED_MESSAGE)
+      return false
+    }
     // 초기화/재초기화 창(캔버스 dispose~ready 전)에는 어떤 입구(호스트 saveNow·
     // 헤더 저장·지연 저장)로도 PATCH 하지 않는다 — collectCanvasData 가 null/부분 배열을 만들어
     // 방금 복원한 서버 canvasData 를 되덮는다. 지연(defer)이 아니라 거부: 그 시점 상태는 저장 가치가 없다.
@@ -471,7 +478,11 @@ export function useEmbedAutoSave(config: AutoSaveConfig) {
       // 실패 시 로컬 백업
       saveToLocal()
 
-      if (canRetry()) {
+      if (isSessionLockedError(error)) {
+        // 파트너가 주문 처리를 시작해 세션을 잠갔다 — 재시도하지 않고 안내만 남긴다.
+        sessionLockedRef.current = true
+        setFailed(SESSION_LOCKED_MESSAGE)
+      } else if (canRetry()) {
         incrementRetry()
         setFailed('저장 실패. 재시도 중...')
       } else {

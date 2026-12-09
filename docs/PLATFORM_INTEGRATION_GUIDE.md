@@ -952,7 +952,7 @@ curl -X POST "https://api.papascompany.co.kr/api/auth/shop-session" \
 | 편집기→부모 | `editor.save` | `{sessionId, savedAt, thumbnail}` | 자동/수동 저장 |
 | 편집기→부모 | `editor.complete` | `{sessionId, orderSeqno, editCode, pages:{initial,final}, pageCount?, pricing?, size?:{width,height,unit:'mm'}, spineWidthMm?, templateSetId?, templateSetMismatch?, product?, items?, files:{coverFileId,contentFileId,thumbnailUrl}, savedAt}` | 편집완료 + 합성. `spineWidthMm` = 완료 시 표지에 적용된 책등 mm(스프레드 책만, 2026-09-28 additive). `templateSetId` = 이번 편집을 앉힌 템플릿셋(재편집은 세션 세트), `templateSetMismatch` = `editor.ready` 와 같은 값(2026-10-06 additive — 게스트 완료에도 실림, DEV 샘플 폴백으로 연 편집은 둘 다 없음). `product {kind:'sheet'\|'calendar', editorType, canvasCount, sheetCount, faces:1\|2}` = 템플릿셋에 상품 프로파일이 있는 세트의 회원 완료에만(2026-10-17 additive, 운영 반영 2026-10-18 — 3.1 상품 프로파일. 게스트 완료·프로파일 `null` 세트에는 키 없음). `product.kind` 에 `'photo-print'` 가 더해지고 `items?: PhotoItem[]` 이 실립니다 — 사진인화 세트(`productProfile.kind 'photo-print'`)의 회원 완료에만(2026-10-19 additive, CONTRACT v1.25 — 2026-10-21 운영 반영, 아래 사진인화 단락) |
 | 편집기→부모 | `editor.cancel` | `{sessionId, reason?}` | 취소. `reason:'session_not_found'` = 세션을 열 수 없다는 중단 화면에서 고객이 '돌아가기'를 누름(2026-09-29 additive) |
-| 편집기→부모 | `editor.error` | `{code, message, fatal?, templateSetId?, sessionId?, reason?}` | 오류. `templateSetId` 는 `TEMPLATE_SET_NOT_FOUND` 일 때, `sessionId`·`reason`(`not_found`/`forbidden`/`invalid_id`/`guest_token_required`)은 `SESSION_NOT_FOUND` 일 때만 실립니다. `guest_token_required` 는 2026-10-01 additive(3.3 비회원 세션 재오픈). `fatal` 은 2026-09-29 additive(아래 표) |
+| 편집기→부모 | `editor.error` | `{code, message, fatal?, templateSetId?, sessionId?, reason?, locked?}` | 오류. `locked:true` 는 `SAVE_FAILED` 가 파트너 세션 잠금(409 `SESSION_LOCKED`) 때문일 때만 실립니다(CONTRACT v1.39, 3.7.6a). `templateSetId` 는 `TEMPLATE_SET_NOT_FOUND` 일 때, `sessionId`·`reason`(`not_found`/`forbidden`/`invalid_id`/`guest_token_required`)은 `SESSION_NOT_FOUND` 일 때만 실립니다. `guest_token_required` 는 2026-10-01 additive(3.3 비회원 세션 재오픈). `fatal` 은 2026-09-29 additive(아래 표) |
 | 편집기→부모 | `editor.needAuth` | `{guestToken, reason:'complete_save', ts}` | 게스트 폴백만 |
 | 편집기→부모 | `editor.state` | `{requestId, ready, dirty, sessionId, pageCount?, currentPage?}` | getState 응답. `pageCount`·`currentPage` 는 2026-10-03 additive(아래 표 하단) |
 | 편집기→부모 | `editor.saved` | `{requestId, ok, error}` | saveNow 응답 |
@@ -1768,6 +1768,7 @@ curl https://api.papascompany.co.kr/api/v1/sessions/<session-uuid>/deliverables 
 | `files[].copies?`·`label?` | `role:'photo'`(v1.36): 그 사진의 인화 매수·`'사진 N'`. 그 밖에는 시트 맵 잡의 `sheet` 파일에만(해당 시트 `SheetSpec` 값이 있을 때). **사진인화 세트(v1.25)의 원천은 세션 `metadata.items`** — 시트 앞면 페이지가 항목 `canvasIndex` 와 같은 시트에 `copies` = 그 항목의 매수, `label` = `'사진 N'`(N = 항목 순번+1)을 넣습니다(후가공 시트 제외, 시트 맵 발행·재합성 시점의 서버 정제본 기준) |
 | `production?` | 제작 단계 메모(`metadata.production`, 있을 때만). v1.25 부터 시트 맵 산출 실패 기록 `production.sheetMap {error, message, at}` 도 여기 보입니다 |
 | `items?` | **사진인화 세트만(v1.25)** — `product.kind 'photo-print'` 인(검증된 템플릿셋 프로파일) 세션의 `metadata.items` 를 서버가 프로파일로 정제한 `PhotoItem[]`(항목 형식·`lowRes` 의미는 3.2 사진인화 단락과 같음. 상한 = min(세션 캔버스 수 기준 사진 수, `upload.maxPhotos`)). 런처가 보낸 `items` 가 그대로 echo 되지 않습니다. 그 밖의 세트·프로파일 무효는 키 없음(`product` 와 같은 판정 — 무효면 `product` 는 `null`, `items` 는 키 없음) |
+| `locked`·`lockedAt` | **v1.39** — 파트너 세션 잠금 여부와 잠근 시각(ISO 8601, 잠기지 않았으면 `null`). 3.7.6a |
 | `errorCode?`·`errorDetail?` | **v1.25** — `status:'failed'` 가 편집 완료·재합성 때의 시트 맵 산출 실패(`metadata.production.sheetMap`)에서 온 경우에만. `errorCode` = 매핑 오류 코드(예: digital 세트 홀수 캔버스 `PAGE_COUNT_MISMATCH`) 또는 잡 생성 실패 `SHEET_MAP_JOB_FAILED`(v1.36 인화형 사진 JPEG 잡 생성 실패는 `PHOTO_JPEG_JOB_FAILED`), `errorDetail` = 서버가 기록한 메시지. 그 기록보다 뒤에 만들어진 합성 잡이 있으면 잡 상태가 우선이라 키가 없고, 합성 잡 `FAILED` 로 인한 `failed` 에도 키가 없습니다(그 잡의 실패 사유는 종전처럼 `synthesis.failed` 본문·잡 조회로) |
 
 - 타 사이트·타 env·런처로 만들지 않은 세션·없는 세션은 모두 `404 ERR_NOT_FOUND` 입니다(존재 은닉).
@@ -1803,6 +1804,34 @@ curl -X POST https://api.papascompany.co.kr/api/v1/sessions/<session-uuid>/synth
 ```
 
 → `201 { "jobId": "<job-uuid>", "revision": 2 }`(본문 없음). 대상은 템플릿셋 `pdfOutputMode='duplex-split'` 세트(`duplex-split-r<revision>`) 또는 프로파일 `output.mode='sheet-map'` 세트(`sheet-map-r<revision>`), v1.36 부터 사진인화 인화형 세트(`photo-jpeg-r<revision>` — 3.7.5a)이며 그 밖은 `422 ERR_OUTPUT_MODE_UNSUPPORTED`, 편집 완료 전이거나 편집기 산출 PDF 가 없으면 `409 ERR_SESSION_NOT_COMPLETE` 입니다. 최신 합성 잡이 진행 중이면 새 잡 없이 그 `jobId`·현재 `revision` 을 돌려줍니다. 완료는 `synthesis.completed`/`synthesis.failed` 웹훅(payload `revision`)이나 deliverables 폴링으로 받습니다.
+
+#### 3.7.6a 세션 잠금·해제 — `POST /api/v1/sessions/:id/lock` · `/unlock` (CONTRACT v1.39, 2026-12-09 추가 — 운영 반영 전)
+
+편집 완료는 세션을 잠그지 않습니다. 고객은 완료한 뒤에도 다시 열어 고치고 다시 완료할 수 있고, 그때마다 편집기가 새 PDF 를 만들어 `coverFileId`·`revision` 이 바뀝니다. 주문 처리를 시작하는 시점(예: 관리자가 인쇄 파일을 내려받을 때)에 호스트가 세션을 잠그면, 그 뒤 고객이 손대지 못하게 됩니다.
+
+```bash
+curl -X POST https://api.papascompany.co.kr/api/v1/sessions/<session-uuid>/lock \
+  -H "X-API-Key: $STORIGE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"reason":"인쇄 파일 수령"}'
+# → 200 { "sessionId": "<session-uuid>", "locked": true, "lockedAt": "2026-12-09T03:00:00.000Z", "reason": "인쇄 파일 수령" }
+
+curl -X POST https://api.papascompany.co.kr/api/v1/sessions/<session-uuid>/unlock -H "X-API-Key: $STORIGE_API_KEY"
+# → 200 { "sessionId": "<session-uuid>", "locked": false, "lockedAt": null, "reason": null }
+```
+
+| 항목 | 내용 |
+|---|---|
+| 대상 | 런처로 만든 자기 사이트·같은 env 세션(그 밖은 `404 ERR_NOT_FOUND`). 사이트 editor 키만 |
+| 본문 | `lock`: `{reason?: string}`(200자 이하, 선택). `unlock`: 없음 |
+| 멱등 | 이미 잠긴 세션을 다시 잠그면 처음 잠금 기록(`lockedAt`·`reason`)을 그대로 돌려줍니다. 잠기지 않은 세션 `unlock` 도 그대로 성공 |
+| 편집 상태 | `editing`·`complete` 어느 쪽이든 잠글 수 있습니다. 잠금·해제는 `status`·`revision`·파일을 바꾸지 않습니다 |
+| 잠긴 세션에서 막히는 것 | 고객(회원 토큰·게스트 토큰)의 저장(`PATCH /edit-sessions/:id`·`guest/:id`)·편집완료·삭제·버전 복원 → `409 {code:'SESSION_LOCKED', message, details:{lockedAt}}` |
+| 막히지 않는 것 | 세션·산출물 조회(`GET /edit-sessions/:id`, `deliverables`), 파일 다운로드, `synthesize`, 운영자 대리 편집 토큰·Storige 관리자 경로 |
+| 편집기 | 저장·완료가 거부되면 「주문 처리가 시작되어 더 이상 수정할 수 없습니다…」 안내를 띄우고 자동저장을 멈춥니다. 호스트에는 `editor.error {code:'SAVE_FAILED', fatal:false, locked:true}` 가 갑니다 |
+| 확인 | `deliverables` 의 `locked`·`lockedAt` |
+
+- 잠금은 고객이 이미 열어 둔 편집기를 닫지 않습니다. 열려 있는 화면은 다음 저장 시점에 거부되고 안내가 뜹니다. 잠그기 직전에 고객이 다시 완료했을 수 있으니, 내려받을 파일은 **잠근 뒤** `deliverables` 를 다시 읽어 `revision`·`fileId` 로 확정하세요.
+- 고객에게 다시 고칠 기회를 주려면 `unlock` 하고 편집기를 다시 열게 하면 됩니다.
 
 #### 3.7.7 오류 코드
 
@@ -1986,6 +2015,8 @@ const { jobId, revision } = await client.sessions.synthesize(launched.sessionId)
 | POST | `/api/v1/webhooks/deliveries/{uid}/retry` | general | 수동 재발송 (소진됐거나 10분 이상 정체된 배달) |
 | POST | `/api/v1/sessions/launch` | **heavy** | **(2026-10-21 운영 반영)** 편집 세션 선생성 + 임베드 파라미터·세션 토큰 발급. 사이트 editor 키만(워커 키 403), `Idempotency-Key` 권장, 본문 256 KB 상한 (3.7.3) |
 | GET | `/api/v1/sessions/{id}/deliverables` | general | **(2026-10-21 운영 반영)** 산출물 조회 — `status`·`revision`·`product`·`calendar`·`files[]`(`auth:'api-key'\|'signed'`)·`sheets?` (3.7.4·3.7.5) |
+| POST | `/api/v1/sessions/{id}/lock` | general | **(v1.39, 운영 반영 전)** 세션 잠금 — `200 {sessionId, locked:true, lockedAt, reason}`, 멱등 (3.7.6a) |
+| POST | `/api/v1/sessions/{id}/unlock` | general | **(v1.39, 운영 반영 전)** 세션 잠금 해제 — `200 {sessionId, locked:false, lockedAt:null, reason:null}`, 멱등 (3.7.6a) |
 | POST | `/api/v1/sessions/{id}/synthesize` | **heavy** | **(2026-10-21 운영 반영)** 재합성(`duplex-split`·`sheet-map` 세트) — `201 {jobId, revision}`, 미완료 `409 ERR_SESSION_NOT_COMPLETE`, 대상 아님 `422 ERR_OUTPUT_MODE_UNSUPPORTED`, 진행 중 잡 재사용 (3.7.6) |
 
 > 파라미터·요청 스키마·선언된 응답 코드는 서버 스펙에서 생성된 API 레퍼런스를 보세요. **응답 `data` 스키마는 서버에 선언돼 있지 않아 문서로 제공되지 않습니다** — 필드 구조는 실제 응답으로 확인하고, 분기는 `status`·`errorCode` 등 계약이 명시된 값으로만 하세요.

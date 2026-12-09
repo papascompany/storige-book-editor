@@ -86,6 +86,8 @@ export const REQUIRED_PATHS: string[] = [
   '/api/v1/sessions/launch',
   '/api/v1/sessions/{id}/deliverables',
   '/api/v1/sessions/{id}/synthesize',
+  '/api/v1/sessions/{id}/lock',
+  '/api/v1/sessions/{id}/unlock',
 ];
 
 const HTTP_METHODS = [

@@ -182,9 +182,20 @@ export const SAVE_FAILURE_MESSAGES: Record<SaveFailurePhase, Record<SaveFailureB
   },
 }
 
+/** 파트너 잠금(409 SESSION_LOCKED) 안내 — 저장·완료 공통 */
+export const SESSION_LOCKED_MESSAGE =
+  '주문 처리가 시작되어 더 이상 수정할 수 없습니다. 수정이 필요하면 주문하신 곳에 문의해 주세요.'
+
+/** 파트너가 세션을 잠가 서버가 고객 저장·완료를 거부했는지(409 + code SESSION_LOCKED) */
+export function isSessionLockedError(err: unknown): boolean {
+  const f = classifyRequestFailure(err)
+  return f.status === 409 && f.apiCode === 'SESSION_LOCKED'
+}
+
 /** 저장·완료 실패 → SAVE_FAILED 고정 문구. 4xx 는 거절(413 은 용량) 문구, HTTP 가 아닌 실패는 other. */
 export function saveFailureMessage(err: unknown, phase: SaveFailurePhase): string {
   const f = classifyRequestFailure(err)
+  if (f.status === 409 && f.apiCode === 'SESSION_LOCKED') return SESSION_LOCKED_MESSAGE
   const messages = SAVE_FAILURE_MESSAGES[phase]
   switch (f.kind) {
     case 'connectivity':

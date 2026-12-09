@@ -94,6 +94,20 @@ export interface PartnerSessionDeliverablesView {
   errorCode?: string;
   /** errorCode 와 함께 — 실패 메시지(서버 기록 그대로) */
   errorDetail?: string;
+  /** (additive) 파트너 잠금 여부 — POST /sessions/:id/lock 으로 잠그면 true. 잠긴 세션은 고객 저장·완료가 거부된다 */
+  locked: boolean;
+  /** (additive) 잠근 시각(ISO 8601). 잠기지 않았으면 null */
+  lockedAt: string | null;
+}
+
+/** POST /api/v1/sessions/:id/lock · /unlock 응답 data */
+export interface PartnerSessionLockView {
+  sessionId: string;
+  locked: boolean;
+  /** 잠근 시각(ISO 8601). 이미 잠긴 세션을 다시 잠그면 최초 잠금 시각 그대로. 해제면 null */
+  lockedAt: string | null;
+  /** 잠글 때 넘긴 사유(없으면 null) */
+  reason: string | null;
 }
 
 /** POST /api/v1/sessions/:id/synthesize 응답 data */

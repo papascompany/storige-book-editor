@@ -15,6 +15,7 @@ import {
 import { EditSessionEntity, SessionMode, SessionStatus } from '../edit-sessions/entities/edit-session.entity';
 import { isChemicalPhotoPrintProfile, readSessionPhotoItems } from '../edit-sessions/photo-items';
 import { resolveSessionPageCount } from '../edit-sessions/session-page-count';
+import { sessionLockOf } from '../edit-sessions/session-lock';
 import { SheetMapError } from '../edit-sessions/sheet-map';
 import { PartnerApiException } from '../partner-api/http/partner-api.exceptions';
 import { PartnerEnv } from '../partner-api/partner-api.constants';
@@ -31,6 +32,7 @@ import {
   PartnerSessionDeliverableStatus,
   PartnerSessionDeliverablesView,
   PartnerSessionFileView,
+  PartnerSessionLockView,
   PartnerSessionProductView,
   PartnerSessionSynthesizeView,
 } from './dto/partner-session-deliverables.dto';
@@ -267,6 +269,7 @@ export class PartnerSessionsService {
     const sheetMapFailure = resolveSheetMapFailure(session.status, metadata, job);
 
     const sheets = sheetMapSheetsOf(job);
+    const lock = sessionLockOf(session.metadata);
     const files: PartnerSessionFileView[] = this.buildEditorFiles(session);
     if (job && job.status === WorkerJobStatus.COMPLETED) {
       files.push(...(await this.buildJobFiles(site, job, sheets, photoJpegSpecsOf(job))));
@@ -280,6 +283,8 @@ export class PartnerSessionsService {
       product: this.buildProductView(session, profile),
       calendar: buildCalendarView(metadata),
       files,
+      locked: lock !== null,
+      lockedAt: lock?.at ?? null,
     };
     if (sheets) view.sheets = sheets;
     const items = this.buildItemsView(session, profile, metadata);
@@ -421,6 +426,34 @@ export class PartnerSessionsService {
   ): PhotoItem[] | null {
     if (profile?.kind !== 'photo-print') return null;
     return readSessionPhotoItems(profile, metadata, resolveSessionPageCount(session));
+  }
+
+  // ── lock / unlock ────────────────────────────────────────────────────
+
+  /**
+   * 파트너 세션 잠금/해제 (2026-12-09). 잠긴 세션은 고객 저장·편집완료·삭제·버전 복원이 409 SESSION_LOCKED.
+   * 편집 상태(editing/complete)와 무관하게 걸 수 있다. 같은 상태로 다시 부르면 그대로 성공(멱등).
+   */
+  async setLock(
+    site: CurrentSitePayload | undefined,
+    sessionId: string,
+    locked: boolean,
+    reason?: string | null,
+  ): Promise<PartnerSessionLockView> {
+    this.assertEnabled();
+    this.assertEditorCaller(site);
+    const session = await this.findSessionForSite(site, sessionId);
+    const trimmed = typeof reason === 'string' ? reason.trim() : '';
+    const record = await this.editSessionsService.setPartnerLock(
+      session.id,
+      locked ? { reason: trimmed ? trimmed : null } : null,
+    );
+    return {
+      sessionId: session.id,
+      locked: record !== null,
+      lockedAt: record?.at ?? null,
+      reason: record?.reason ?? null,
+    };
   }
 
   // ── synthesize ───────────────────────────────────────────────────────
