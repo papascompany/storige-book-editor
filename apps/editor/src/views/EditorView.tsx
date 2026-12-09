@@ -17,6 +17,7 @@ import { CoverFocusBar } from '@/components/editor/CoverFocusBar'
 import EmptyCanvasHint from '@/components/editor/EmptyCanvasHint'
 import ObjectActionBar from '@/components/editor/ObjectActionBar'
 import { FitToScreenButton } from '@/components/editor/FitToScreenButton'
+import { RestoreLayoutButton } from '@/components/editor/RestoreLayoutButton'
 import { useImageStore } from '@/stores/useImageStore'
 import { showToast } from '@/stores/useToastStore'
 import { SpreadPagePanel } from '@/components/PagePanel/SpreadPagePanel'
@@ -793,6 +794,8 @@ export default function EditorView() {
 
               {/* 휴대폰·태블릿: 핀치 확대 후 페이지 전체로 되돌리기(데스크톱은 기존 UI 유지) */}
               <FitToScreenButton show={ready && screenMode !== 'desktop'} />
+              {/* 템플릿 객체가 옮겨진 페이지에서만: 위치·크기·회전을 템플릿 원본으로 */}
+              <RestoreLayoutButton />
 
               {/* Canvas Container */}
               <div

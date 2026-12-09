@@ -247,6 +247,26 @@ class FrameInteractionPlugin extends PluginBase {
     this._exitAdjust(true)
   }
 
+  /**
+   * 프레임에 변환값을 코드로 적용하면서 채운 사진·마스크 창을 함께 옮긴다(「원래 배치로」 등).
+   * 드래그와 같은 _syncFromFrame 경로 — 사진의 틀 안 상대 위치·배율은 유지된다.
+   * 채워지지 않은 프레임이면 변환만 적용한다.
+   */
+  applyFrameTransform(frame: fabric.Object, props: Partial<fabric.IObjectOptions>): void {
+    if (this._adjustFrameId && (frame as AnyObj).id === this._adjustFrameId) this._exitAdjust(false)
+    const filled = this._isFilledFrame(frame)
+    if (filled) this._captureBaseline(frame)
+    frame.set(props)
+    frame.setCoords()
+    if (filled) {
+      try {
+        this._syncFromFrame(frame)
+      } finally {
+        this._onTransformEnd()
+      }
+    }
+  }
+
   private _enterAdjust(frame: fabric.Object) {
     const fore = this._findFore(frame)
     if (!fore) return
