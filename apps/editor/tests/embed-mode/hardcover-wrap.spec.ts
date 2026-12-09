@@ -144,6 +144,11 @@ async function openAndFinish(
   await waitReady(page, diag)
   const wrapAtReady = await waitWrapState(page, diag)
   await frame.getByRole('button', { name: '편집완료' }).click()
+  // 완료 전 미리보기: 모든 쪽 이미지가 준비되면 「이대로 완료」로 진행한다(돌아가기는 이벤트 없음).
+  const preview = frame.getByRole('dialog', { name: '완료 전 미리보기' })
+  const proceed = preview.getByRole('button', { name: /이대로 완료/ })
+  await expect(proceed).toBeEnabled({ timeout: 60_000 })
+  await proceed.click()
   const complete = await waitForHostEvent(page, 'editor.complete', 120_000)
   return { mock, diag, uploads, complete, wrapAtReady }
 }
