@@ -74,12 +74,49 @@ export interface FabricCanvasOptions {
  */
 export function syncFabricDevicePixelRatio(): boolean {
   if (typeof window === 'undefined') return false
-  const live = window.devicePixelRatio || 1
+  const live = resolveFabricDevicePixelRatio(window.devicePixelRatio || 1, isCoarsePointer())
   const fb = fabric as unknown as { devicePixelRatio?: number }
   const cached = fb.devicePixelRatio ?? 1
   // 부동소수 여유(1e-3) — 동일 dpr 재호출에서 무의미한 재정합 방지
   if (Math.abs(live - cached) < 1e-3) return false
   fb.devicePixelRatio = live
+  return true
+}
+
+/**
+ * 터치 기기의 retina 배율 상한(2026-12-09). iPhone 은 DPR 3 이라 그대로 쓰면 백킹스토어가 9배다.
+ * 2 로 묶으면 4배 — 글자·선은 충분히 선명하고 메모리는 DPR 3 의 절반 이하.
+ */
+export const TOUCH_RETINA_MAX_DPR = 2
+
+/** fabric 이 쓸 devicePixelRatio — 터치 기기는 TOUCH_RETINA_MAX_DPR 로 묶는다 */
+export function resolveFabricDevicePixelRatio(liveDpr: number, coarse: boolean): number {
+  const dpr = liveDpr > 0 ? liveDpr : 1
+  return coarse ? Math.min(dpr, TOUCH_RETINA_MAX_DPR) : dpr
+}
+
+/**
+ * 캔버스 하나의 retina 렌더를 켜고 끈다(2026-12-09 — 터치 기기 화면 흐림 대응).
+ *
+ * 터치 기기는 메모리 때문에 생성 시 retina 를 끈다(createFabricCanvas). 대신 **지금 보이는 페이지 한 장만**
+ * 켜서 선명하게 그리고, 숨은 페이지는 1배로 둔다(호출측이 페이지 전환 때 부른다). 값이 바뀔 때만
+ * setDimensions(현재 CSS 크기)로 백킹스토어를 다시 만든다 — 크기·뷰포트 변환은 그대로다.
+ * 데스크톱(마우스)에서는 아무것도 하지 않는다(생성 때부터 retina 켜짐).
+ * @returns 실제로 바꿨으면 true
+ */
+export function setTouchCanvasRetina(canvas: fabric.Canvas, on: boolean): boolean {
+  if (!isCoarsePointer()) return false
+  const c = canvas as unknown as { enableRetinaScaling?: boolean; lowerCanvasEl?: HTMLCanvasElement }
+  if (!c.lowerCanvasEl) return false
+  if (!!c.enableRetinaScaling === on) return false
+  syncFabricDevicePixelRatio()
+  c.enableRetinaScaling = on
+  try {
+    canvas.setDimensions({ width: canvas.getWidth(), height: canvas.getHeight() })
+    canvas.requestRenderAll()
+  } catch {
+    // dispose 중인 캔버스 등 — 렌더 품질 조정 실패는 편집에 영향 없음
+  }
   return true
 }
 
@@ -114,7 +151,8 @@ export async function createFabricCanvas(
   // stale dpr 로 산출돼 첫 프레임부터 클릭 좌표가 어긋나는 것을 방지한다.
   syncFabricDevicePixelRatio()
 
-  // 모바일/터치 디바이스에서는 retina scaling 을 끔 (iOS Safari 메모리 한계 회피).
+  // 모바일/터치 디바이스에서는 retina scaling 을 끈 채 만든다 (iOS Safari 메모리 한계 회피).
+  // 보이는 페이지 한 장만 setTouchCanvasRetina 로 켠다(배율 상한 TOUCH_RETINA_MAX_DPR).
   // DPR=3 (iPhone) 시 내부 캔버스가 9배 크기 → toDataURL/렌더링 비용 9배. 이걸 끄면
   // 시각 선명도가 약간 떨어지지만 메모리 절감이 훨씬 큼. 워크스페이스가 보통
   // CSS px 단위로 100~400px 크기라 1x 렌더로도 화면상 충분히 선명함.

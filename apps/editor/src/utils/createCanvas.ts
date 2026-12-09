@@ -30,6 +30,7 @@ import Editor, {
   WorkspacePlugin,
   createFabricCanvas,
   configureFabricDefaults,
+  setTouchCanvasRetina,
 } from '@storige/canvas-core'
 
 // Feature flag for image processing (OpenCV) features
@@ -227,6 +228,9 @@ export const createCanvas = async (
 
   // 7. 플러그인 초기화
   initPlugins(canvas, editor, settings, initId)
+
+  // 터치 기기: 처음 보이는 첫 페이지만 retina(선명). 이후 전환은 setCurrentCanvas 가 맞춘다.
+  if (index === 0) setTouchCanvasRetina(canvas, true)
 
   return canvas
 }

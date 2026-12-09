@@ -11,7 +11,8 @@ import Editor, {
   WorkspacePlugin,
   RenderOptimizer,
   createFabricCanvas,
-  configureFabricDefaults
+  configureFabricDefaults,
+  setTouchCanvasRetina,
 } from '@storige/canvas-core'
 import type { AppMenu } from '@/types/menu'
 import { recalculateSpineWidth } from '@/utils/spineCalculator'
@@ -874,6 +875,10 @@ export const useAppStore = create<AppState & AppActions>()((set, get) => ({
       const htmlElement = container as HTMLElement
       htmlElement.style.display = idx === index ? 'block' : 'none'
     })
+    // 터치 기기: 보이는 페이지만 retina(선명), 숨은 페이지는 1배(메모리) — 데스크톱은 no-op
+    allCanvas.forEach((cvs: FabricCanvas, i: number) => {
+      setTouchCanvasRetina(cvs, i === index)
+    })
 
     // 캔버스 렌더링
     allCanvas[index].requestRenderAll()
@@ -1122,6 +1127,9 @@ export const useAppStore = create<AppState & AppActions>()((set, get) => ({
         domContainers.forEach((container, idx) => {
           const htmlElement = container as HTMLElement
           htmlElement.style.display = idx === newCurrentIndex ? 'block' : 'none'
+        })
+        newCanvases.forEach((cvs: FabricCanvas, i: number) => {
+          setTouchCanvasRetina(cvs, i === newCurrentIndex)
         })
       }
     }
