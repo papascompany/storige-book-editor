@@ -219,15 +219,25 @@ describe('fillImage(벡터/모양 틀) — 스케일 회귀', () => {
     expect(clip).not.toHaveProperty('scaleX')
   })
 
-  it("4000×3000 × 602.4×897.6 'cover' → 0.2992; legacy(fitMode 미설정) 틀은 종전 폭 기준 0.3543 그대로", async () => {
+  it("4000×3000 × 602.4×897.6 'cover' → 0.2992; legacy(fitMode 미설정) 사진틀도 꽉 채움(2026-12-10) 0.7775", async () => {
     const fore = fakeImage({ width: 4000, height: 3000 })
     await useImageStore.getState().fillImage(canvas, fore, vectorFrame({ width: 602.4, height: 897.6, scaleX: 1, scaleY: 1, fitMode: 'cover' }), plugin)
     expect(fore.scaleX).toBeCloseTo(897.6 / 3000, 6) // 0.2992
+    // 종전 폭 기준(637.8/1800=0.3543)은 가로 사진의 위아래가 비었다 → max(0.3543, 933/1200)
     const legacyFore = fakeImage({ width: 1800, height: 1200 })
     await useImageStore.getState().fillImage(canvas, legacyFore, vectorFrame({ width: 637.8, height: 933, scaleX: 1, scaleY: 1 }), plugin)
-    expect(legacyFore.scaleX).toBeCloseTo(637.8 / 1800, 6) // 0.3543
+    expect(legacyFore.scaleX).toBeCloseTo(933 / 1200, 6) // 0.7775
     expect(legacyFore.left).toBe(10)
     expect(legacyFore.top).toBe(20)
+  })
+
+  it('legacy 가로 사진 × 세로 틀: 사진틀은 꽉 채우고, 모양틀(비-frame)은 종전 폭 기준 그대로', async () => {
+    const framed = fakeImage({ width: 1800, height: 1200 })
+    await useImageStore.getState().fillImage(canvas, framed, vectorFrame({ width: 300, height: 400, scaleX: 1, scaleY: 1 }), plugin)
+    expect(framed.scaleX).toBeCloseTo(400 / 1200, 6)
+    const molded = fakeImage({ width: 1800, height: 1200 })
+    await useImageStore.getState().fillImage(canvas, molded, fakeFrame({ type: 'rect', extensionType: 'mold', width: 300, height: 400, scaleX: 1, scaleY: 1 }), plugin)
+    expect(molded.scaleX).toBeCloseTo(300 / 1800, 6)
   })
 
   it("`__frameWindow`(플러그인 창) 가 있으면 창 크기·중심으로 cover 하고 clip 복제본도 창 중심·비율", async () => {

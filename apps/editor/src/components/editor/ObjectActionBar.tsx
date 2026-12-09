@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Check, Copy, ImagePlus, Move, Trash2 } from 'lucide-react'
+import { Check, Copy, ImagePlus, Maximize, Move, RotateCw, Trash2 } from 'lucide-react'
 import type { CopyPlugin, FrameInteractionPlugin, LockPlugin } from '@storige/canvas-core'
 import type { fabric } from 'fabric'
 import { useAppStore } from '@/stores/useAppStore'
@@ -116,8 +116,10 @@ interface BarState extends BarPlacement {
   showDelete: boolean
   /** 삭제가 틀이 아니라 사진만 지우는가(사진인화 사진틀) — 버튼 이름 「사진 삭제」 */
   deletePhotoOnly: boolean
-  /** 사진인화 틀 안 사진 편집 중 확대 배율(최소 대비 1~8) — 슬라이더. 그 밖에는 null */
+  /** 틀 안 사진 편집 중(사진 우선 틀) 확대 배율(최소 대비 1~8) — 슬라이더. 그 밖에는 null */
   zoom: number | null
+  /** 틀 안 사진 편집 중(사진 우선 틀) — 「90° 회전」·「처음 맞춤」 버튼 */
+  photoTools: boolean
   adjust: AdjustAction
   photo: PhotoAction
 }
@@ -144,7 +146,11 @@ export default function ObjectActionBar() {
 
   // 바 추정 치수 — clamp 계산용 (버튼 2개 + 패딩). coarse 는 44px+ 터치 타깃.
   const buttonSizePx = isCoarse ? 44 : 32
-  const estBarWidth = buttonSizePx * 2 + 4 /* gap */ + 8 /* padding */ + 88 /* 사진 맞춤 */ + 88 /* 사진 넣기·교체 */
+  // 틀 안 사진 편집 줄(2026-12-10): 슬라이더·교체·회전·처음 맞춤·완료(·사진 삭제) — 휴대폰은 아이콘만이라 360px 폭 안에 든다
+  const estBarWidth = Math.max(
+    buttonSizePx * 2 + 4 /* gap */ + 8 /* padding */ + 88 /* 사진 맞춤 */ + 88 /* 사진 넣기·교체 */,
+    isCoarse ? 80 + buttonSizePx * 4 + 64 + 20 + 8 : 96 + 88 + buttonSizePx * 2 + 96 + 60 + 20 + 8,
+  )
   const estBarHeight = buttonSizePx + 8
 
   const computeState = useCallback((): BarState | null => {
@@ -203,21 +209,26 @@ export default function ObjectActionBar() {
         ? (framePlugin.getAdjustFrame() as (fabric.Object & { __keepFrame?: boolean; _openFramePicker?: () => unknown }) | null)
         : null
     const keepAdjust = !editMode && adjustFrame?.__keepFrame === true
+    // 사진 우선 틀(2026-12-10 — 사진인화 고정 틀 + 고객 편집의 모든 사진틀): 확대 슬라이더·교체·회전·처음 맞춤
+    const photoFirstAdjust =
+      keepAdjust ||
+      (!!adjustFrame && !!framePlugin && typeof framePlugin.isPhotoFirstFrame === 'function' && framePlugin.isPhotoFirstFrame(adjustFrame))
     let zoom: number | null = null
     if (adjust === 'exit') {
       // adjust 중엔 사진만 다룬다 — 복제·삭제는 숨기고 「완료」만(사진인화 틀은 아래 예외)
       showClone = false
       showDelete = false
     }
-    if (keepAdjust && framePlugin) {
-      showDelete = true
-      if (typeof adjustFrame?._openFramePicker === 'function') photo = 'replace'
+    if (photoFirstAdjust && framePlugin) {
+      // 사진만 지우기는 사진인화 고정 틀에만(ObjectPlugin.del 의 __keepFrame) — 그 밖의 틀은 편집을 끝낸 뒤 틀 삭제
+      if (keepAdjust) showDelete = true
+      if (typeof adjustFrame?._openFramePicker === 'function' && (adjustFrame as FramePickerHost).contentEditable !== false) photo = 'replace'
       zoom = framePlugin.getAdjustZoom?.()?.value ?? null
     }
     if (!showClone && !showDelete && !adjust && !photo) return null
 
     // ── 위치: 선택(단일/ActiveSelection) 경계 상단 중앙 → 컨테이너 좌표로 변환 + clamp ──
-    const active = (keepAdjust ? adjustFrame : null) ?? canvas.getActiveObject?.() ?? selection[0]
+    const active = (photoFirstAdjust ? adjustFrame : null) ?? canvas.getActiveObject?.() ?? selection[0]
     if (!active || typeof active.getBoundingRect !== 'function') return null
     // getBoundingRect() 기본 호출 = viewport 반영 화면 좌표 (canvas 요소 기준)
     const rect = active.getBoundingRect()
@@ -241,7 +252,7 @@ export default function ObjectActionBar() {
     const rawY = offsetY + rect.top - BAR_GAP_PX
     const { x, y } = clampBarPosition(rawX, rawY, containerW, containerH, estBarWidth, estBarHeight)
 
-    return { x: Math.round(x), y: Math.round(y), showClone, showDelete, adjust, photo, deletePhotoOnly: keepFrame || keepAdjust, zoom }
+    return { x: Math.round(x), y: Math.round(y), showClone, showDelete, adjust, photo, deletePhotoOnly: keepFrame || keepAdjust, zoom, photoTools: photoFirstAdjust }
   }, [canvas, editMode, getPlugin, estBarWidth, estBarHeight])
 
   useEffect(() => {
@@ -271,6 +282,7 @@ export default function ObjectActionBar() {
           prev.showDelete === next.showDelete &&
           prev.deletePhotoOnly === next.deletePhotoOnly &&
           prev.zoom === next.zoom &&
+          prev.photoTools === next.photoTools &&
           prev.adjust === next.adjust &&
           prev.photo === next.photo
         ) {
@@ -323,28 +335,36 @@ export default function ObjectActionBar() {
     // 진입·종료가 선택을 바꾸면 selection·after:render 구독이 바를 다시 계산한다
   }, [getPlugin, canvas])
 
-  /** 사진인화 틀 안 사진 편집 중이면 그 틀(편집을 끝내고 틀을 다시 선택한 뒤 돌려준다) */
-  const leaveKeepFrameAdjust = useCallback((): FramePickerHost | null => {
-    const framePlugin = getPlugin<FrameInteractionPlugin>('FrameInteractionPlugin')
-    if (!framePlugin?.isAdjusting?.()) return null
-    const frame = framePlugin.getAdjustFrame?.() as (FramePickerHost & { __keepFrame?: boolean }) | null
-    if (!frame || frame.__keepFrame !== true) return null
-    framePlugin.exitAdjust()
-    return frame
-  }, [getPlugin])
+  /**
+   * 틀 안 사진 편집 중이면 그 틀(편집을 끝내고 틀을 다시 선택한 뒤 돌려준다).
+   * onlyKeepFrame: 사진인화 고정 틀일 때만(사진만 삭제 경로) — 교체는 모든 사진 우선 틀(2026-12-10).
+   */
+  const leaveFrameAdjust = useCallback(
+    (onlyKeepFrame: boolean): FramePickerHost | null => {
+      const framePlugin = getPlugin<FrameInteractionPlugin>('FrameInteractionPlugin')
+      if (!framePlugin?.isAdjusting?.()) return null
+      const frame = framePlugin.getAdjustFrame?.() as (FramePickerHost & { __keepFrame?: boolean }) | null
+      if (!frame) return null
+      const keep = frame.__keepFrame === true
+      if (onlyKeepFrame ? !keep : !(keep || framePlugin.isPhotoFirstFrame?.(frame))) return null
+      framePlugin.exitAdjust()
+      return frame
+    },
+    [getPlugin],
+  )
 
   // 파일 창은 이 클릭 처리 안에서 바로 연다(iOS 사파리 사용자 동작 규칙)
   const handlePhoto = useCallback(() => {
-    const target = (leaveKeepFrameAdjust() ?? canvas?.getActiveObject?.()) as FramePickerHost | null | undefined
+    const target = (leaveFrameAdjust(false) ?? canvas?.getActiveObject?.()) as FramePickerHost | null | undefined
     void target?._openFramePicker?.()
-  }, [canvas, leaveKeepFrameAdjust])
+  }, [canvas, leaveFrameAdjust])
 
   const handleDelete = useCallback(() => {
     // 사진인화 틀 안 사진 편집 중이면 편집을 끝내 틀을 다시 고른 뒤 같은 확인 경로(사진만 삭제)
-    leaveKeepFrameAdjust()
+    leaveFrameAdjust(true)
     // 기존 경로 재사용: 삭제 확인 모달 → ObjectPlugin.del() (삭제잠금·fillImage 가드 내장)
     requestDeleteSelection()
-  }, [requestDeleteSelection, leaveKeepFrameAdjust])
+  }, [requestDeleteSelection, leaveFrameAdjust])
 
   const handleZoom = useCallback(
     (value: number) => {
@@ -352,6 +372,12 @@ export default function ObjectActionBar() {
     },
     [getPlugin],
   )
+  const handleRotate = useCallback(() => {
+    getPlugin<FrameInteractionPlugin>('FrameInteractionPlugin')?.rotateAdjustBy?.(90)
+  }, [getPlugin])
+  const handleReset = useCallback(() => {
+    getPlugin<FrameInteractionPlugin>('FrameInteractionPlugin')?.resetAdjust?.()
+  }, [getPlugin])
   const commitZoom = useCallback(() => {
     ;(canvas as unknown as { __frameAdjust?: { commit?: () => void } } | null)?.__frameAdjust?.commit?.()
   }, [canvas])
@@ -379,7 +405,7 @@ export default function ObjectActionBar() {
             className={`${buttonClass} gap-1 !w-auto px-2 text-xs font-medium whitespace-nowrap`}
           >
             <ImagePlus className={isCoarse ? 'h-5 w-5' : 'h-4 w-4'} />
-            <span>{bar.photo === 'fill' ? '사진 넣기' : '사진 교체'}</span>
+            {!(bar.photoTools && isCoarse) && <span>{bar.photo === 'fill' ? '사진 넣기' : '사진 교체'}</span>}
           </button>
         )}
         {bar.adjust === 'enter' && (
@@ -408,9 +434,32 @@ export default function ObjectActionBar() {
               onPointerUp={commitZoom}
               onKeyUp={commitZoom}
               onBlur={commitZoom}
-              className={isCoarse ? 'w-28 h-11 accent-editor-accent' : 'w-24 accent-editor-accent'}
+              className={isCoarse ? 'w-20 h-11 accent-editor-accent' : 'w-24 accent-editor-accent'}
             />
           </label>
+        )}
+        {bar.photoTools && (
+          <button
+            type="button"
+            aria-label="사진 90도 회전"
+            title="사진을 시계 방향으로 90° 돌립니다"
+            onClick={handleRotate}
+            className={buttonClass}
+          >
+            <RotateCw className={isCoarse ? 'h-5 w-5' : 'h-4 w-4'} />
+          </button>
+        )}
+        {bar.photoTools && (
+          <button
+            type="button"
+            aria-label="처음 맞춤"
+            title="사진을 틀에 꽉 차게 가운데로 되돌립니다"
+            onClick={handleReset}
+            className={`${buttonClass} gap-1 !w-auto px-2 text-xs font-medium whitespace-nowrap`}
+          >
+            <Maximize className={isCoarse ? 'h-5 w-5' : 'h-4 w-4'} />
+            {!isCoarse && <span>처음 맞춤</span>}
+          </button>
         )}
         {bar.adjust === 'exit' && (
           <button

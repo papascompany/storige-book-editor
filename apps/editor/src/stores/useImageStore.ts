@@ -1161,9 +1161,14 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
     // 등 비-frame 채우기는 기존 동작(사진 직접 선택)을 유지해 회귀를 막는다.
     const asFrame = rear.extensionType === 'frame'
 
-    // 사진 스케일: legacy = 종전 폭 기준(rearW/imgW), cover = max(창 비율), contain = min. clip 복제본은 창 비율·중심으로.
+    // 사진 스케일: cover = max(창 비율), contain = min. clip 복제본은 창 비율·중심으로.
+    // fitMode 미설정(legacy): 사진틀은 창을 꽉 채운다(2026-12-10 — 종전 폭 기준은 가로 사진이 위아래가 비었다).
+    //   모양틀(mold/clipart) 등 비-frame 채우기는 종전 폭 기준(rearW/imgW) 그대로.
     const { sx, sy } = g
-    const fillScale = resolveFillScaleFor(g, fore.width!, fore.height!, (rearW * sx) / fore.width!)
+    const legacyScale = asFrame
+      ? Math.max(g.winW / fore.width!, g.winH / fore.height!)
+      : (rearW * sx) / fore.width!
+    const fillScale = resolveFillScaleFor(g, fore.width!, fore.height!, legacyScale)
     if (sx !== 1 || sy !== 1) {
       rearClip.set({ scaleX: (rearClip.scaleX ?? 1) * sx, scaleY: (rearClip.scaleY ?? 1) * sy })
     }
@@ -1440,9 +1445,13 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
     // 손을 뗄 때(touchend → mouseup) 끌지 않았으면 연다. 채워진 틀은 선택만 하고,
     // 교체·사진 맞춤은 객체 버튼 줄에서 고른다(탭할 때마다 창이 떠 버튼 줄을 가리지 않게).
     let touchStart: { x: number; y: number } | null = null
-    // 사진인화 사진틀(고정 틀, 2026-12-09): 사진이 든 틀은 탭·클릭하면 바로 틀 안 사진 편집(이동·확대)으로 들어간다.
-    // 교체는 버튼 줄 「사진 교체」. 틀이 고정이라 누른 채 끌어도 틀은 움직이지 않는다.
-    const tapEditsPhoto = () => (frame as { __keepFrame?: boolean }).__keepFrame === true && isFilled()
+    // 사진이 든 틀은 탭·클릭하면 바로 틀 안 사진 편집(이동·확대·회전)으로 들어간다 — 사진인화 고정 틀(2026-12-09)에서
+    // 고객 편집의 모든 사진틀로 확대(2026-12-10). 교체는 버튼 줄 「사진 교체」. 끌면(허용치 초과) 들어가지 않아 틀 이동은 그대로.
+    // 템플릿 편집(editMode)과 내용편집 잠금 틀은 종전대로.
+    const tapEditsPhoto = () =>
+      isFilled() &&
+      !isContentLocked() &&
+      ((frame as { __keepFrame?: boolean }).__keepFrame === true || !useSettingsStore.getState().currentSettings.editMode)
     const enterPhotoEdit = () => {
       const plugin = useAppStore.getState().getPlugin?.('FrameInteractionPlugin') as
         | { enterAdjust?: (f: FabricObject) => boolean }

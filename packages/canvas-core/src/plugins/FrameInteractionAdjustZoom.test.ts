@@ -11,7 +11,16 @@ vi.mock('fabric', () => ({
     Point: class {
       constructor(public x: number, public y: number) {}
     },
-    util: {},
+    util: {
+      degreesToRadians: (d: number) => (d * Math.PI) / 180,
+      rotatePoint: (p: { x: number; y: number }, o: { x: number; y: number }, r: number) => {
+        const cos = Math.cos(r)
+        const sin = Math.sin(r)
+        const dx = p.x - o.x
+        const dy = p.y - o.y
+        return { x: o.x + dx * cos - dy * sin, y: o.y + dx * sin + dy * cos }
+      },
+    },
   },
 }))
 vi.mock('./PhotoPrintPlugin', () => ({
@@ -49,7 +58,7 @@ function mk(props: Partial<Box> & Record<string, unknown>): Box {
   return o
 }
 
-function setup() {
+function setup(options: Record<string, unknown> = {}) {
   // 창(틀) 100×150, 중심 (200, 300). 사진 원본 400×400 → 덮는 최소 scaleX = max(100/400, 150/400) = 0.375
   const frame = mk({ id: 'f1', left: 200, top: 300, width: 100, height: 150, evented: true, __keepFrame: true })
   const photo = mk({
@@ -74,7 +83,7 @@ function setup() {
     setActiveObject: vi.fn(),
     requestRenderAll: vi.fn(),
   }
-  const plugin = new FrameInteractionPlugin(canvas as never, { emit: vi.fn() } as never, {} as never)
+  const plugin = new FrameInteractionPlugin(canvas as never, { emit: vi.fn() } as never, options as never)
   const emit = (ev: string, e: unknown) => (handlers.get(ev) ?? []).forEach((fn) => fn(e))
   const delegate = () => canvas.__frameAdjust as { isActive: () => boolean; zoomBy: (r: number) => boolean; commit: () => void }
   return { plugin, frame, photo, canvas, emit, delegate }
@@ -132,13 +141,57 @@ describe('FrameInteractionPlugin 틀 안 사진 확대', () => {
     expect((canvas.fire as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe('object:modified')
   })
 
-  it('사진인화 고정 틀이 아니면(포토북 등) 위임 비활성·이동 보정 없음', () => {
+  it('고객 화면의 일반 사진틀(캘린더 등)도 사진 우선 — 위임 활성·이동 보정·핸들 숨김(2026-12-10)', () => {
     const { plugin, frame, photo, emit, delegate } = setup()
     delete (frame as Record<string, unknown>).__keepFrame
     plugin.enterAdjust(frame as never)
+    expect(delegate().isActive()).toBe(true)
+    expect(photo.hasControls).toBe(false)
+    photo.left = 400
+    emit('object:moving', { target: photo })
+    expect(photo.left).toBe(250)
+  })
+
+  it('템플릿 편집(editMode)의 일반 사진틀은 종전대로 — 위임 비활성·이동 보정 없음·핸들 보임', () => {
+    const { plugin, frame, photo, emit, delegate } = setup({ editMode: true })
+    delete (frame as Record<string, unknown>).__keepFrame
+    plugin.enterAdjust(frame as never)
     expect(delegate().isActive()).toBe(false)
+    expect(photo.hasControls).toBe(true)
     photo.left = 400
     emit('object:moving', { target: photo })
     expect(photo.left).toBe(400)
+  })
+})
+
+describe('FrameInteractionPlugin 틀 안 사진 회전·처음 맞춤(2026-12-10)', () => {
+  it('90° 회전: 창 중심 기준으로 돌리고, 돌린 뒤에도 창을 덮는 배율로 키워 빈 곳이 없다', () => {
+    const { plugin, frame, photo, canvas } = setup()
+    // 세로 사진 200×400 을 세로 창 100×150 에 꽉 채움(0.5 → 화면 100×200). 돌리면 화면 200×100 이라 창 높이 150 을 못 덮는다
+    photo.width = 200
+    photo.height = 400
+    photo.scaleX = 0.5
+    photo.scaleY = 0.5
+    plugin.enterAdjust(frame as never)
+    expect(plugin.rotateAdjustBy(90)).toBe(true)
+    expect(photo.angle).toBe(90)
+    // 돌린 뒤 덮는 최소 = max(창 폭 100 / 사진 높이 400, 창 높이 150 / 사진 폭 200) = 0.75
+    expect(Number(photo.scaleX)).toBeCloseTo(0.75, 6)
+    expect(photo.left).toBeCloseTo(200, 6)
+    expect(photo.top).toBeCloseTo(300, 6)
+    expect(canvas.fire).toHaveBeenCalledWith('object:modified', expect.anything())
+    expect(plugin.rotateAdjustBy(45)).toBe(false)
+  })
+
+  it('처음 맞춤: 회전 0·꽉 채움 배율·창 가운데', () => {
+    const { plugin, frame, photo } = setup()
+    plugin.enterAdjust(frame as never)
+    plugin.rotateAdjustBy(90)
+    photo.left = 260
+    expect(plugin.resetAdjust()).toBe(true)
+    expect(photo.angle).toBe(0)
+    expect(Number(photo.scaleX)).toBeCloseTo(0.375, 6)
+    expect(photo.left).toBe(200)
+    expect(photo.top).toBe(300)
   })
 })

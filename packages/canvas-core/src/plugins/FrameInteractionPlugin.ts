@@ -72,8 +72,8 @@ class FrameInteractionPlugin extends PluginBase {
     canvas.on('selection:cleared', this._boundSelectionCleared)
     // WorkspacePlugin 이 휠·핀치를 페이지 확대 대신 사진 확대로 넘길 수 있게 캔버스에 위임 객체를 둔다(플러그인 간 직접 참조 없음)
     ;(canvas as unknown as { __frameAdjust?: unknown }).__frameAdjust = {
-      // 사진인화 사진틀(__keepFrame)을 편집할 때만 — 그 밖의 상품(포토북 등) 사진 맞춤은 종전 휠·핀치(페이지 확대) 그대로
-      isActive: () => this._isKeepFrameAdjust(),
+      // 고객 편집의 사진틀 사진 편집 중(2026-12-10 — 사진인화 고정 틀에서 모든 사진틀로 확대). 템플릿 편집(editMode)은 종전 페이지 확대
+      isActive: () => this._isPhotoFirstAdjust(),
       zoomBy: (ratio: number) => this.zoomAdjustBy(ratio),
       commit: () => this._commitAdjustZoom(),
     }
@@ -295,16 +295,31 @@ class FrameInteractionPlugin extends PluginBase {
     if (!(w > 0) || !(h > 0)) return Number(fore.scaleX) || 1
     const sx = Number(fore.scaleX) || 1
     const sy = Number(fore.scaleY) || sx
+    // 사진을 90°·270° 돌렸으면 화면에서 가로·세로가 바뀐다
+    if (FrameInteractionPlugin._isQuarterTurned(fore)) return Math.max(win.w / (h * (sy / sx)), win.h / w)
     // 가로·세로 비를 유지한 채(scaleY/scaleX 고정) 두 변이 모두 창 이상이 되는 scaleX
     return Math.max(win.w / w, (win.h / h) * (sx / sy))
   }
 
-  /** 사진 중심을 창을 벗어나지 않는 범위로 보정(회전된 틀·사진은 건너뜀) */
+  /** 사진이 90°·270° 돌아가 있는가(화면 가로·세로가 바뀜) */
+  private static _isQuarterTurned(fore: AnyObj): boolean {
+    const a = (((Number(fore.angle) || 0) % 360) + 360) % 360
+    return a === 90 || a === 270
+  }
+
+  /** 사진 각도가 90° 단위인가(0·90·180·270) */
+  private static _isRightAngle(fore: AnyObj): boolean {
+    const a = (((Number(fore.angle) || 0) % 360) + 360) % 360
+    return a % 90 === 0
+  }
+
+  /** 사진 중심을 창을 벗어나지 않는 범위로 보정(회전된 틀·90° 단위가 아닌 사진은 건너뜀) */
   private _clampToWindow(frame: fabric.Object, fore: AnyObj): void {
-    if ((frame.angle ?? 0) % 360 !== 0 || (Number(fore.angle) || 0) % 360 !== 0) return
+    if ((frame.angle ?? 0) % 360 !== 0 || !FrameInteractionPlugin._isRightAngle(fore)) return
     const win = this._adjustWindow(frame, fore)
-    const fw = (fore as fabric.Object).getScaledWidth()
-    const fh = (fore as fabric.Object).getScaledHeight()
+    const turned = FrameInteractionPlugin._isQuarterTurned(fore)
+    const fw = turned ? (fore as fabric.Object).getScaledHeight() : (fore as fabric.Object).getScaledWidth()
+    const fh = turned ? (fore as fabric.Object).getScaledWidth() : (fore as fabric.Object).getScaledHeight()
     const c = (fore as fabric.Object).getCenterPoint()
     const dx = Math.max(0, (fw - win.w) / 2)
     const dy = Math.max(0, (fh - win.h) / 2)
@@ -322,15 +337,30 @@ class FrameInteractionPlugin extends PluginBase {
     return frame && fore ? { frame, fore } : null
   }
 
-  /** 편집 중인 틀이 사진인화 고정 틀(__keepFrame)인가 */
-  private _isKeepFrameAdjust(): boolean {
+  /**
+   * 「사진 우선」 틀인가 — 사진인화 고정 틀(__keepFrame)이거나 고객 편집(editMode 아님)의 사진틀.
+   * 사진 우선 틀은 탭하면 바로 틀 안 사진 편집, 휠·핀치는 사진 확대, 끌어도 틀 안에 빈 곳이 생기지 않게 보정,
+   * 사진 핸들은 숨긴다(2026-12-10 — 캘린더 등 모든 사진틀로 확대). 템플릿 편집(editMode)은 종전 동작.
+   */
+  isPhotoFirstFrame(frame?: fabric.Object | null): boolean {
+    if (!frame) return false
+    if ((frame as AnyObj).__keepFrame === true) return true
+    return !this._isEditMode()
+  }
+
+  private _isEditMode(): boolean {
+    return !!(this._options as { editMode?: boolean } | undefined)?.editMode
+  }
+
+  /** 편집 중인 틀이 사진 우선 틀인가 */
+  private _isPhotoFirstAdjust(): boolean {
     const pair = this._adjustPair()
-    return !!pair && (pair.frame as AnyObj).__keepFrame === true
+    return !!pair && this.isPhotoFirstFrame(pair.frame)
   }
 
   private _onAdjustMoving(e: fabric.IEvent) {
     const pair = this._adjustPair()
-    if (!pair || (pair.frame as AnyObj).__keepFrame !== true) return
+    if (!pair || !this.isPhotoFirstFrame(pair.frame)) return
     if (e.target !== (pair.fore as unknown as fabric.Object)) return
     this._clampToWindow(pair.frame, pair.fore)
   }
@@ -386,6 +416,57 @@ class FrameInteractionPlugin extends PluginBase {
   private _zoomDirty = false
   static readonly MAX_ZOOM = 8
 
+  /**
+   * 틀 안 사진을 90° 단위로 돌린다(2026-12-10). 창 중심 기준으로 돌리고, 돌린 뒤 창을 다 덮지 못하면 덮는 배율까지 키운 뒤
+   * 빈 곳이 없게 위치를 보정한다. 저장·되돌리기 기록은 1회(object:modified).
+   */
+  rotateAdjustBy(degrees: number): boolean {
+    const pair = this._adjustPair()
+    if (!pair || !Number.isFinite(degrees) || degrees % 90 !== 0 || degrees === 0) return false
+    const { frame, fore } = pair
+    const fo = fore as unknown as fabric.Object
+    const win = this._adjustWindow(frame, fore)
+    const c = fo.getCenterPoint()
+    const rad = fabric.util.degreesToRadians(degrees)
+    const p = fabric.util.rotatePoint(new fabric.Point(c.x, c.y), new fabric.Point(win.cx, win.cy), rad)
+    const nextAngle = ((((Number(fore.angle) || 0) + degrees) % 360) + 360) % 360
+    fo.set({ angle: nextAngle })
+    fo.setPositionByOrigin(p, 'center', 'center')
+    this._ensureCover(frame, fore)
+    this._clampToWindow(frame, fore)
+    fo.setCoords()
+    this._canvas.requestRenderAll()
+    this._canvas.fire('object:modified', { target: fo })
+    return true
+  }
+
+  /** 「처음 맞춤」 — 회전 없이, 창을 꽉 채우는 배율로 창 가운데에 둔다(2026-12-10) */
+  resetAdjust(): boolean {
+    const pair = this._adjustPair()
+    if (!pair) return false
+    const { frame, fore } = pair
+    const fo = fore as unknown as fabric.Object
+    const win = this._adjustWindow(frame, fore)
+    fo.set({ angle: 0 })
+    const ratio = (Number(fore.scaleY) || 1) / (Number(fore.scaleX) || 1)
+    const sx = this._coverScale(frame, fore)
+    fo.set({ scaleX: sx, scaleY: sx * ratio })
+    fo.setPositionByOrigin(new fabric.Point(win.cx, win.cy), 'center', 'center')
+    fo.setCoords()
+    this._canvas.requestRenderAll()
+    this._canvas.fire('object:modified', { target: fo })
+    return true
+  }
+
+  /** 사진이 창을 다 덮지 못하면 덮는 배율까지 키운다(가로·세로 비 유지) */
+  private _ensureCover(frame: fabric.Object, fore: AnyObj): void {
+    const min = this._coverScale(frame, fore)
+    const sx = Number(fore.scaleX) || 1
+    if (sx >= min) return
+    const k = min / sx
+    ;(fore as unknown as fabric.Object).set({ scaleX: min, scaleY: (Number(fore.scaleY) || sx) * k })
+  }
+
   /** 편집 중인 사진의 틀 */
   getAdjustFrame(): fabric.Object | null {
     return this._adjustPair()?.frame ?? null
@@ -408,9 +489,9 @@ class FrameInteractionPlugin extends PluginBase {
     }
     ;(frame as AnyObj).__frameAdjustPrevEvented = frame.evented
 
-    // 사진인화 고정 틀(__keepFrame)은 핸들 없이 끌기·휠·핀치·슬라이더로만 — 핸들로 줄여 창이 비는 것 방지(2026-12-09)
-    const keepFrame = (frame as AnyObj).__keepFrame === true
-    fore.set({ selectable: true, evented: true, hasControls: !keepFrame })
+    // 사진 우선 틀은 핸들 없이 끌기·휠·핀치·슬라이더·버튼으로만 — 핸들로 줄여 창이 비는 것 방지(2026-12-09, 2026-12-10 확대)
+    const photoFirst = this.isPhotoFirstFrame(frame)
+    fore.set({ selectable: true, evented: true, hasControls: !photoFirst })
     fore.setCoords()
     frame.set({ evented: false })
     this._canvas.setActiveObject(fore)

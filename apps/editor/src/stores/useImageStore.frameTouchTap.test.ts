@@ -95,13 +95,26 @@ describe('사진틀 터치 탭', () => {
     expect(selectFiles).not.toHaveBeenCalled()
   })
 
-  it('채워진 틀 탭은 선택만 하고, 마우스 클릭은 종전대로 연다', async () => {
-    const { fire } = setup([{ extensionType: 'fillImage', parentLayerId: 'f1' }])
+  it('채워진 틀: 고객 화면은 탭·클릭 모두 사진 편집(파일 창 없음, 2026-12-10), 템플릿 편집은 클릭하면 종전대로 연다', async () => {
+    const enterAdjust = vi.fn(() => true)
+    useAppStore.setState({ getPlugin: (n: string) => (n === 'FrameInteractionPlugin' ? { enterAdjust } : undefined) } as never)
+    const { fire, frame } = setup([{ extensionType: 'fillImage', parentLayerId: 'f1' }])
     await fire('mousedown', touch('touchstart', 10, 10))
     await fire('mouseup', touch('touchend', 10, 10))
-    expect(selectFiles).not.toHaveBeenCalled()
     await fire('mousedown', { type: 'mousedown', clientX: 10, clientY: 10 })
+    await fire('mouseup', { type: 'mouseup', clientX: 10, clientY: 10 })
+    expect(enterAdjust).toHaveBeenCalledTimes(2)
+    expect(enterAdjust).toHaveBeenCalledWith(frame)
+    expect(selectFiles).not.toHaveBeenCalled()
+    // 끌면(허용치 초과) 들어가지 않는다 — 틀 이동은 그대로
+    await fire('mousedown', { type: 'mousedown', clientX: 10, clientY: 10 })
+    await fire('mouseup', { type: 'mouseup', clientX: 80, clientY: 10 })
+    expect(enterAdjust).toHaveBeenCalledTimes(2)
+    useSettingsStore.setState((s) => ({ currentSettings: { ...s.currentSettings, editMode: true } }))
+    const admin = setup([{ extensionType: 'fillImage', parentLayerId: 'f1' }])
+    await admin.fire('mousedown', { type: 'mousedown', clientX: 10, clientY: 10 })
     expect(selectFiles).toHaveBeenCalledTimes(1)
+    useSettingsStore.setState((s) => ({ currentSettings: { ...s.currentSettings, editMode: false } }))
   })
 
   describe('사진인화 사진틀 고정(2026-12-09)', () => {
@@ -160,12 +173,13 @@ describe('사진틀 터치 탭', () => {
       expect(enterAdjust).toHaveBeenCalledTimes(1)
     })
 
-    it('사진인화가 아닌 세트의 채워진 틀 클릭은 종전대로 파일 창', async () => {
+    it('사진인화가 아닌 세트(캘린더 등)의 채워진 틀 클릭도 사진 편집(2026-12-10)', async () => {
       const enterAdjust = wirePlugin()
-      const { fire } = setup([{ extensionType: 'fillImage', parentLayerId: 'f1' }])
+      const { fire, frame } = setup([{ extensionType: 'fillImage', parentLayerId: 'f1' }])
       await fire('mousedown', { type: 'mousedown', clientX: 10, clientY: 10 })
-      expect(selectFiles).toHaveBeenCalledTimes(1)
-      expect(enterAdjust).not.toHaveBeenCalled()
+      await fire('mouseup', { type: 'mouseup', clientX: 10, clientY: 10 })
+      expect(selectFiles).not.toHaveBeenCalled()
+      expect(enterAdjust).toHaveBeenCalledWith(frame)
     })
   })
 
