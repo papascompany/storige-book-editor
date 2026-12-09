@@ -83,6 +83,7 @@ import type { ApiError } from './api/client'
 import { parseApiError } from './api/client'
 import ToolBar from './components/editor/ToolBar'
 import ObjectActionBar from './components/editor/ObjectActionBar'
+import { FitToScreenButton } from './components/editor/FitToScreenButton'
 import FeatureSidebar from './components/editor/FeatureSidebar'
 import ControlBar from './components/editor/ControlBar'
 import SidePanel from './components/editor/SidePanel'
@@ -3337,6 +3338,8 @@ function EmbeddedEditor({
             <main className="flex-1 relative overflow-hidden bg-editor-workspace">
               {/* 선택 객체 플로팅 액션 바 — 임베드 소형 뷰포트 clamp 는 컴포넌트가 처리 */}
               {ready && <ObjectActionBar />}
+              {/* 휴대폰·태블릿: 핀치 확대 후 페이지 전체로 되돌리기(데스크톱은 기존 UI 유지) */}
+              <FitToScreenButton show={ready && screenMode !== 'desktop'} />
               <div id="canvas-wrapper" className="h-full w-full overflow-hidden relative">
                 <div id="workspace" className="workspace absolute inset-0 flex items-center justify-center">
                   <div className="inside-shadow absolute inset-0 shadow-inner pointer-events-none" />

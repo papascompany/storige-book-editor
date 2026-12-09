@@ -8,6 +8,7 @@ import { CanvasSettings } from '../models'
 import { extractSvgElementsAsObjects, convertFabricObjectToSVGString } from '../utils/svg'
 import { connectWorkspacePlugin } from '../utils/history'
 import { dlog } from '../utils/debugLog'
+import { resolveFitArea, resolveFitRatio } from '../utils/fitArea'
 
 const _defaultZoomRatio = 0.8
 
@@ -390,7 +391,9 @@ class WorkspacePlugin extends PluginBase {
       this._canvas.setViewportTransform(fabric.iMatrix.concat())
 
       // 적절한 스케일 계산 - 약간 더 작게 조정하여 여백 확보
-      const adaptedScale = this.getScale() * (scale ?? this.zoomRatio) * 0.98
+      // 명시 배율(scale)은 그대로, 기본 배율만 휴대폰 폭에서 여백을 줄인다(resolveFitRatio)
+      const ratio = scale ?? resolveFitRatio(wrapperWidth, this.zoomRatio)
+      const adaptedScale = this.getScale() * ratio * 0.98
 
       // wrapper의 중앙 좌표 계산
       const wrapperCenterX = wrapperWidth / 2
@@ -571,8 +574,14 @@ class WorkspacePlugin extends PluginBase {
 
     if (!workspace || workspace.width === 0 || workspace.height === 0 || !element) return 1
 
-    const width = this._options.offsetWidth || element.offsetWidth
-    const height = this._options.offsetHeight || element.offsetHeight
+    // 실측 우선 — reset() 때 저장한 크기만 쓰면 이후 레이아웃 변화(모바일 툴바·iframe 높이 등)를
+    // 반영하지 못해 페이지가 화면보다 크게 맞춰져 잘린다. 실측 0(미표시·jsdom)일 때만 저장값 사용.
+    const { width, height } = resolveFitArea(
+      element.offsetWidth,
+      element.offsetHeight,
+      this._options.offsetWidth,
+      this._options.offsetHeight
+    )
 
     return fabric.util.findScaleToFit(workspace, {
       width: width,
