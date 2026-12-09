@@ -25,6 +25,9 @@ vi.mock('@/hooks/useTemplateSetSave', () => ({
   useTemplateSetSave: () => ({ saving: false, saveTemplateSet: vi.fn() }),
 }))
 vi.mock('@/utils/requiredEditGate', () => ({ confirmRequiredEditsBeforeComplete: async () => true }))
+// 완료 전 미리보기는 finishPreview.test.ts 에서 따로 본다 — 여기서는 「이대로 완료」로 통과
+const finishPreviewMock = vi.hoisted(() => ({ proceed: true }))
+vi.mock('@/utils/finishPreview', () => ({ confirmFinishPreview: async () => finishPreviewMock.proceed }))
 vi.mock('@/utils/pageStepGuard', () => ({ getPageStepBlockMessage: () => null }))
 vi.mock('@/stores/useAuthStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/stores/useAuthStore')>()
@@ -112,5 +115,19 @@ describe('EditorHeader 편집완료 안내 토스트', () => {
       throw thrown
     })
     expect(toasts()).toEqual([{ message: SAVE_FAILURE_MESSAGES.complete.tooLarge, type: 'error' }])
+  })
+
+  it('H7 완료 전 미리보기에서 「돌아가기」면 완료 콜백(호스트 이벤트)을 부르지 않는다', async () => {
+    finishPreviewMock.proceed = false
+    try {
+      const onFinish = vi.fn(async () => 'completed' as const)
+      render(<EditorHeader onFinish={onFinish} orderContext />)
+      fireEvent.click(screen.getByRole('button', { name: '편집완료' }))
+      await new Promise((r) => setTimeout(r, 20))
+      expect(onFinish).not.toHaveBeenCalled()
+      expect(toasts()).toEqual([])
+    } finally {
+      finishPreviewMock.proceed = true
+    }
   })
 })

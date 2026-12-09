@@ -971,6 +971,12 @@ curl -X POST "https://api.papascompany.co.kr/api/auth/shop-session" \
 > - 두 값은 단위가 다르므로 `currentPage / pageCount` 로 진행률을 계산하지 마세요. 키가 없을 수 있는 선택 필드로 처리하세요. 가격·주문 기준값은 `editor.pricingChange`·`editor.complete` 입니다.
 > - 기존 4개 필드, 명령명, 요청-응답 유형은 같습니다. IIFE 번들(3.1) 인스턴스의 `getState()` 는 `{ready, modified, currentPage, totalPages}` 를 돌려주며, 이 변경이 들어간 번들에서는 `totalPages` 가 위 `pageCount` 와 같은 값, `currentPage` 가 위와 같은 순번입니다. 초기화가 끝나기 전(변경 이력 복원 중 포함)에는 둘 다 0 이고, 편집 대상 화면을 알 수 없으면 `currentPage` 만 0 입니다.
 
+> **완료 전 미리보기 (운영 반영 전, additive — 이벤트·payload 변경 없음):** 고객이 편집기의 「편집완료」 버튼을 누르면 편집기가 먼저 **편집한 모든 페이지를 한 화면에 보여 주고** 「이대로 완료」/「수정하러 돌아가기」를 묻습니다.
+> - 「이대로 완료」를 누른 뒤부터 종전 흐름(저장 → `editor.complete`)이 그대로 진행됩니다. 그래서 버튼을 누른 때와 `editor.complete` 가 오는 때 사이에 고객 확인 시간이 끼어듭니다.
+> - 「수정하러 돌아가기」(또는 Esc·바깥 누름)는 **아무 이벤트도 보내지 않고** 편집 화면으로 돌아갑니다. 호스트는 별도 처리가 필요 없습니다.
+> - 호스트가 SDK 인스턴스의 `complete()` 로 완료를 요청하는 경로에는 미리보기가 끼지 않습니다(종전 그대로).
+> - 페이지별 이미지를 호스트 화면에 따로 보여야 하면 `GET /api/files/:fileId/thumbnail?page=N&width=W`(사이트 API 키, 서버에서 중계)를 쓰세요. `files.thumbnailUrl` 은 비어 있을 수 있고 상대 경로라 그대로 `<img>` 에 쓰기에 맞지 않습니다.
+
 > **`editor.complete` 페이로드 구조 주의:** `coverFileId`·`contentFileId`·`thumbnailUrl` 은 최상위가 아니라 **`files` 객체 안에 중첩**되고, `pages` 는 **`{initial, final}` 객체**입니다. 이 shape 은 **동결 계약**이라 평탄화되지 않습니다 — `payload.coverFileId` 를 읽는 파서는 항상 `undefined` 를 얻고, `pages` 를 숫자로 가정하면 그대로 깨집니다. `product`(2026-10-17 additive, 3.1)·`items`(2026-10-19 additive — 사진인화 세트, 2026-10-21 운영 반영)는 최상위 **선택** 키이며 이 중첩 구조·`files`·`pages` 는 바뀌지 않습니다.
 > **페이지/규격 정합 (2026-07-04 additive):** `pages.final`·`pageCount` = 편집 완료 시점 실측 페이지 수(포토북 내지 펼침면은 ×2 물리페이지). **2026-09-28 정정:** 표지+내지펼침면 세트도 표지를 뺀 내지 펼침면 1장 = 2쪽으로 셉니다(예: 표지 + 펼침면 8장 = 16). 종전에는 이 세트에서 1장 = 1쪽으로 절반이 집계됐고, 해당 세트의 완료 세션은 0건이었습니다(운영 실측 10:54Z). `editor.pricingChange` 와 쪽수 단위(`pageStep`) 판정도 같은 기준입니다. `size` = 완료 시점 캔버스 규격(mm, 감사/정합 검증용 — 규격의 권위는 상품 옵션이며 embed 편집기에서는 규격 변경 UI 가 잠겨 있음). **파트너 장바구니는 `pageCount` 가 주문 옵션 페이지수와 다르면 가격을 재계산하고 고객에게 고지해야 합니다** — 결제 시점 서버 재계산에서도 동일 정합 검증 권장.
 > `pageCount`/`size`/`pricing` 은 legacy `storige:completed` 형식에도 동일하게 동봉됩니다. 단 **게스트(needsAuth=true) 완료 이벤트에는 미포함**(실제 완료가 아닌 로그인 유도 신호) — optional 처리 필수. `templateSetId`·`templateSetMismatch`(2026-10-06)는 게스트 완료에도 실립니다.

@@ -53,6 +53,8 @@ import { confirmRequiredEditsBeforeComplete } from '@/utils/requiredEditGate'
 import { getPageStepBlockMessage } from '@/utils/pageStepGuard'
 import { getPhotoPrintCompleteBlockMessage } from '@/utils/photoPrintCompleteGuard'
 import RequiredEditConfirmModal from './RequiredEditConfirmModal'
+import { FinishPreviewModal } from './FinishPreviewModal'
+import { confirmFinishPreview } from '@/utils/finishPreview'
 import { describeError } from '@/utils/safeErrorLog'
 import { saveFailureMessage } from '@/utils/embedFailurePolicy'
 import { finishToastFor, type FinishOutcome } from '@/utils/finishOutcome'
@@ -442,6 +444,11 @@ export default function EditorHeader({
     // [계속 편집] 선택 시 완료 중단 + 첫 미편집 요소 페이지 이동·선택. 관리자(editMode)는 무간섭.
     const proceedRequired = await confirmRequiredEditsBeforeComplete()
     if (!proceedRequired) return
+
+    // 완료 전 미리보기 — 편집한 모든 페이지를 보여 주고 확인을 받는다. 「돌아가기」면 완료 중단
+    // (호스트 이벤트 없음). 「이대로 완료」 뒤 흐름(저장 → editor.complete)은 종전 그대로.
+    const proceedPreview = await confirmFinishPreview()
+    if (!proceedPreview) return
 
     try {
       setFinishing(true)
@@ -1208,6 +1215,7 @@ export default function EditorHeader({
 
       {/* 필수 편집 요소 미편집 경고 모달 (편집완료 게이트 — embed·legacy 공통 마운트) */}
       <RequiredEditConfirmModal />
+      <FinishPreviewModal />
 
       {/* 커맨드 팔레트 (Cmd+K) — admin "템플릿셋 수정" 모드는 confirm 거친 저장 경로 사용 */}
       <CommandPaletteModal
