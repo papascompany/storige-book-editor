@@ -2,6 +2,7 @@ import { useCallback, useEffect } from 'react'
 import { useAppStore } from '@/stores/useAppStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { showToast } from '@/stores/useToastStore'
+import { isLowResToastSuppressed, lowResToastMessage } from '@/utils/lowResPhotos'
 import { type SpreadPlugin, FONT_SUBSTITUTED_EVENT, type FontSubstitutedEvent } from '@storige/canvas-core'
 import type { SpreadRegion } from '@storige/types'
 
@@ -223,7 +224,7 @@ export function useSafeZoneWarningToast(ready: boolean): void {
  *
  * 플러그인이 객체별 전이 디바운스를 하지만, 여러 이미지 동시 배치(세션 로드 등)로
  * 발행이 몰릴 수 있어 useSafeZoneWarningToast 와 동일한 쿨다운을 한 겹 더 둔다.
- * 순수 화면 경고 — 저장/출력/차단 동작 없음.
+ * 순수 화면 경고 — 저장/출력/차단 동작 없음. 문구는 단계별(150dpi 미만·100dpi 미만, lowResPhotos).
  */
 export function useImageLowDpiToast(ready: boolean): void {
   const editor = useAppStore((s) => s.editor)
@@ -237,14 +238,14 @@ export function useImageLowDpiToast(ready: boolean): void {
     const handler = (payload: { dpi: number; objectId?: string }) => {
       const dpi = Math.round(payload?.dpi ?? 0)
       if (dpi <= 0) return
+      // 관리자 템플릿 작업·편집완료 처리 중(PDF 생성이 객체를 다시 앉힘)에는 알리지 않는다
+      if (useSettingsStore.getState().currentSettings.editMode || isLowResToastSuppressed()) return
+      const message = lowResToastMessage(dpi)
+      if (!message) return
       const now = Date.now()
       if (now - lastShownAt < COOLDOWN_MS) return
       lastShownAt = now
-      showToast(
-        `이미지가 확대되어 인쇄 권장 해상도(150DPI)에 못 미칩니다(현재 약 ${dpi}DPI). 크기를 줄이거나 더 큰 이미지를 사용해 주세요.`,
-        'warning',
-        4000,
-      )
+      showToast(message, 'warning', 5000)
     }
 
     editor.on('imageLowDpi', handler)

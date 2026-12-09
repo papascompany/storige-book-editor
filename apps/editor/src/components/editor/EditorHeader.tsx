@@ -54,11 +54,16 @@ import { getPageStepBlockMessage } from '@/utils/pageStepGuard'
 import { getPhotoPrintCompleteBlockMessage } from '@/utils/photoPrintCompleteGuard'
 import RequiredEditConfirmModal from './RequiredEditConfirmModal'
 import { FinishPreviewModal } from './FinishPreviewModal'
-import FinishDoneModal from './FinishDoneModal'
+import FinishDoneModal, { detectFinishHost } from './FinishDoneModal'
 import { confirmFinishPreview } from '@/utils/finishPreview'
+import { setLowResToastSuppressed } from '@/utils/lowResPhotos'
+import { useLowResReviewStore } from '@/stores/useLowResReviewStore'
 import { describeError } from '@/utils/safeErrorLog'
 import { saveFailureMessage } from '@/utils/embedFailurePolicy'
 import { finishToastFor, type FinishOutcome } from '@/utils/finishOutcome'
+
+/** iframe 편집기의 끝 화면 지연 — 호스트가 완료 이벤트로 편집기를 내리는 시간 */
+const FINISH_DONE_IFRAME_DELAY_MS = 800
 
 const SIZE_PRESETS: { label: string; width: number; height: number }[] = [
   { label: '정사각', width: 100, height: 100 },
@@ -427,6 +432,8 @@ export default function EditorHeader({
 
   const handleFinish = useCallback(async () => {
     if (!ready || !canvas) return
+    // 저해상 사진 바꾸기 안내 중이었다면 닫는다 — 미리보기에서 다시 센다
+    useLowResReviewStore.getState().close()
 
     // 내지 페이지 수가 증감 단위(pageStep) 배수가 아니면 완료 차단 — editor.complete 미발신.
     // (pageStep 미설정 셋은 null → 기존 흐름 그대로)
@@ -456,6 +463,7 @@ export default function EditorHeader({
 
     try {
       setFinishing(true)
+      setLowResToastSuppressed(true)
       setLoading(true, '디자인을 저장하는 중...')
 
       // preview 모드가 활성화되어 있으면 먼저 해제
@@ -473,7 +481,11 @@ export default function EditorHeader({
         const toast = finishToastFor(outcome)
         showToast(toast.message, toast.type)
         // 실제 완료(회원)면 끝 화면으로 다음 할 일을 알려 준다 — 비회원(needsAuth)·작업 정보 없음(skipped)은 토스트 안내만.
-        if (outcome !== 'needsAuth' && outcome !== 'skipped' && !currentSettings.editMode) setDoneOpen(true)
+        // iframe 은 호스트가 editor.complete 를 받고 편집기를 바로 내릴 수 있어, 잠깐 기다렸다 띄운다(깜빡임 방지).
+        if (outcome !== 'needsAuth' && outcome !== 'skipped' && !currentSettings.editMode) {
+          if (detectFinishHost() === 'iframe') window.setTimeout(() => setDoneOpen(true), FINISH_DONE_IFRAME_DELAY_MS)
+          else setDoneOpen(true)
+        }
       } else {
         showToast('독립 실행 모드 — 편집완료 콜백 없음', 'info')
       }
@@ -483,6 +495,7 @@ export default function EditorHeader({
       showToast(saveFailureMessage(error, 'complete'), 'error', 6000)
     } finally {
       setFinishing(false)
+      setLowResToastSuppressed(false)
       setLoading(false)
     }
   }, [ready, canvas, previewMode, getPlugin, currentSettings.colorMode, currentSettings.editMode, setLoading, onFinish])

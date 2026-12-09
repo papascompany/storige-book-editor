@@ -16,6 +16,7 @@ import { EditorWorkflowControls } from '@/components/editor/EditorWorkflowContro
 import { CoverFocusBar } from '@/components/editor/CoverFocusBar'
 import EmptyCanvasHint from '@/components/editor/EmptyCanvasHint'
 import ObjectActionBar from '@/components/editor/ObjectActionBar'
+import LowResReviewBar from '@/components/editor/LowResReviewBar'
 import { FitToScreenButton } from '@/components/editor/FitToScreenButton'
 import { RestoreLayoutButton } from '@/components/editor/RestoreLayoutButton'
 import { useImageStore } from '@/stores/useImageStore'
@@ -791,6 +792,7 @@ export default function EditorView() {
 
               {/* 선택 객체 플로팅 액션 바 — 플래그 게이팅은 컴포넌트 내부 */}
               {ready && <ObjectActionBar />}
+              {ready && <LowResReviewBar />}
 
               {/* 휴대폰·태블릿: 핀치 확대 후 페이지 전체로 되돌리기(데스크톱은 기존 UI 유지) */}
               <FitToScreenButton show={ready && screenMode !== 'desktop'} />

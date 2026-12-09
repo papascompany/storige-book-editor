@@ -12,11 +12,12 @@
 import type { fabric } from 'fabric'
 import { useAppStore } from '@/stores/useAppStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
-import { useFinishPreviewStore, type FinishPreviewPage } from '@/stores/useFinishPreviewStore'
+import { useFinishPreviewStore, type FinishPreviewPage, type FinishPreviewLowRes } from '@/stores/useFinishPreviewStore'
 import { useEditorStore } from '@/stores/useEditorStore'
 import { useCalendarStore } from '@/stores/useCalendarStore'
 import { buildPageMeta } from '@/components/PageNavigation/BookNavigation'
 import { makeCalendarLabelResolver, makePhotoLabelResolver } from '@/utils/productProfile'
+import { collectLowResPhotos } from '@/utils/lowResPhotos'
 
 const ENABLED = import.meta.env.VITE_ENABLE_FINISH_PREVIEW !== 'false'
 
@@ -66,6 +67,20 @@ function pageLabels(count: number): string[] {
   }
 }
 
+/** 모든 페이지의 저해상 사진(쪽 이름 포함). 확인 실패는 빈 목록 — 완료 흐름을 막지 않는다 */
+export function collectLowResWithLabels(knownLabels?: string[]): FinishPreviewLowRes[] {
+  try {
+    const { allCanvas, canvas } = useAppStore.getState()
+    const canvases = (allCanvas.length > 0 ? allCanvas : canvas ? [canvas] : []) as unknown as CanvasLike[]
+    if (canvases.length === 0) return []
+    const labels = knownLabels ?? pageLabels(canvases.length)
+    return collectLowResPhotos(canvases).map((p) => ({ ...p, label: labels[p.canvasIndex] ?? `${p.canvasIndex + 1}쪽` }))
+  } catch (e) {
+    console.warn('[finishPreview] 저해상 사진 확인 실패:', e)
+    return []
+  }
+}
+
 /**
  * 편집완료 직전 게이트. true = 완료 속행, false = 돌아가기(완료 중단).
  */
@@ -77,8 +92,9 @@ export async function confirmFinishPreview(): Promise<boolean> {
   if (canvases.length === 0) return true
 
   const store = useFinishPreviewStore.getState()
-  const decision = store.request()
   const labels = pageLabels(canvases.length)
+  // 화질이 낮은 사진 — 미리보기 위쪽에 목록과 「사진 바꾸러 가기」를 보인다(완료를 막지는 않는다)
+  const decision = store.request(collectLowResWithLabels(labels))
   const pages: FinishPreviewPage[] = []
   for (let i = 0; i < canvases.length; i++) {
     // 고객이 캡처 중에 돌아가기를 누르면 멈춘다

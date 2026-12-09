@@ -83,6 +83,9 @@ export {
   default as ImageDpiWarningPlugin,
   type ImageDpiWarningOptions,
   type ImageLowDpiPayload,
+  computeEffectiveDpi,
+  isDpiCheckTarget,
+  objectEffectiveDpi,
 } from './plugins/ImageDpiWarningPlugin'
 
 export { PluginBase } from './plugin'

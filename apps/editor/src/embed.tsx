@@ -83,6 +83,8 @@ import type { ApiError } from './api/client'
 import { parseApiError } from './api/client'
 import ToolBar from './components/editor/ToolBar'
 import ObjectActionBar from './components/editor/ObjectActionBar'
+import LowResReviewBar from '@/components/editor/LowResReviewBar'
+import { collectLowResPhotos, summarizeLowRes, type LowResSummary } from '@/utils/lowResPhotos'
 import { FitToScreenButton } from './components/editor/FitToScreenButton'
 import { RestoreLayoutButton } from './components/editor/RestoreLayoutButton'
 import FeatureSidebar from './components/editor/FeatureSidebar'
@@ -498,6 +500,11 @@ export interface EditorResult {
    * 캔버스 수와 동기화한 완전형 `PhotoItem[]`). 그 밖의 세트·게스트 완료 경로에는 생략한다.
    */
   items?: PhotoItem[]
+  /**
+   * additive: 화질이 낮은(유효 해상도 150dpi 미만) 사진을 둔 채 완료했을 때만 — 장수와 가장 낮은 값.
+   * 세션 metadata.lowResPhotos 에도 같은 값을 남긴다(없으면 null). 없으면 키 생략.
+   */
+  lowResPhotos?: LowResSummary
   files: {
     coverFileId?: string
     contentFileId?: string
@@ -757,6 +764,28 @@ function productResultFields(canvasCount: number): Pick<EditorResult, 'product' 
   if (!profile) return {}
   // 사진인화: kind 'photo-print' 면 `items` 동봉(그 밖의 프로파일은 photoPrintResultFields 가 {} — 키 집합 불변)
   return { product: summarizeProductProfile(profile, canvasCount), ...photoPrintResultFields(canvasCount) }
+}
+
+/**
+ * 완료 직전 화질이 낮은 사진 요약 — 세션 metadata.lowResPhotos 에 남기고(없으면 null 로 지움) 값을 돌려준다.
+ * 기록 실패는 완료를 막지 않는다(완료 payload 에는 그대로 싣는다).
+ */
+async function recordLowResSummary(sessionId: string): Promise<LowResSummary | null> {
+  let summary: LowResSummary | null = null
+  try {
+    const { allCanvas, canvas } = useAppStore.getState()
+    const canvases = allCanvas.length > 0 ? allCanvas : canvas ? [canvas] : []
+    summary = summarizeLowRes(collectLowResPhotos(canvases as never))
+  } catch (e) {
+    console.warn('[EmbeddedEditor] 저해상 사진 확인 실패:', e)
+    return null
+  }
+  try {
+    await editSessionsApi.update(sessionId, { metadata: { lowResPhotos: summary } })
+  } catch (e) {
+    console.warn('[EmbeddedEditor] 저해상 요약 기록 실패(완료는 계속):', describeError(e))
+  }
+  return summary
 }
 
 function EmbeddedEditor({
@@ -2625,6 +2654,7 @@ function EmbeddedEditor({
           })
 
           // Then mark as completed
+          const lowResAtComplete = await recordLowResSummary(currentSessionId)
           const completedSession = await editSessionsApi.complete(currentSessionId)
           // 완료 뒤 사용자 입력 전의 캔버스 이벤트(복원·재배치)가 자동저장(status:'editing')으로
           // complete 를 되돌리지 않도록 대기 저장 취소 + 가드(useEmbedAutoSave.markCompleted).
@@ -2683,6 +2713,7 @@ function EmbeddedEditor({
             ...templateSetResultFields(loadedTemplateSetIdRef.current, templateSetMismatchRef.current),
             // ADDITIVE 캘린더: 상품 요약(프로파일 있는 세트만)
             ...productResultFields(appStateAtComplete.allCanvas.length),
+            ...(lowResAtComplete ? { lowResPhotos: lowResAtComplete } : {}),
             files: {
               coverFileId: completedSession.coverFileId || undefined,
               contentFileId: completedSession.contentFileId || undefined,
@@ -3106,6 +3137,7 @@ function EmbeddedEditor({
       await finishMark('complete:start')
       setLoadingMessage('편집을 완료하는 중...')
       setFinishProgress({ stage: 'complete' })
+      const lowResAtFinish = await recordLowResSummary(currentSessionId)
       const completedSession = await editSessionsApi.complete(currentSessionId)
       await finishMark('complete:done', { coverFileId: completedSession.coverFileId, contentFileId: completedSession.contentFileId })
       // 완료 뒤 사용자 입력 전의 캔버스 이벤트(PDF 생성 뒤 복원·재배치)가 자동저장(status:'editing')으로
@@ -3160,6 +3192,7 @@ function EmbeddedEditor({
         ...templateSetResultFields(loadedTemplateSetIdRef.current, templateSetMismatchRef.current),
         // ADDITIVE 캘린더: 상품 요약(프로파일 있는 세트만)
         ...productResultFields(appStateAtFinish.allCanvas.length),
+        ...(lowResAtFinish ? { lowResPhotos: lowResAtFinish } : {}),
         files: {
           coverFileId: completedSession.coverFileId || undefined,
           contentFileId: completedSession.contentFileId || undefined,
@@ -3348,6 +3381,7 @@ function EmbeddedEditor({
             <main className="flex-1 relative overflow-hidden bg-editor-workspace">
               {/* 선택 객체 플로팅 액션 바 — 임베드 소형 뷰포트 clamp 는 컴포넌트가 처리 */}
               {ready && <ObjectActionBar />}
+              {ready && <LowResReviewBar />}
               {/* 휴대폰·태블릿: 핀치 확대 후 페이지 전체로 되돌리기(데스크톱은 기존 UI 유지) */}
               <FitToScreenButton show={ready && screenMode !== 'desktop'} />
               {/* 템플릿 객체가 옮겨진 페이지에서만: 위치·크기·회전을 템플릿 원본으로 */}

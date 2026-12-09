@@ -59,6 +59,7 @@ const ENABLE_CALENDAR = import.meta.env.VITE_ENABLE_CALENDAR !== 'false'
 const ENABLE_PHOTO_PRINT = import.meta.env.VITE_ENABLE_PHOTO_PRINT !== 'false'
 import { useAppStore } from '@/stores/useAppStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
+import { bindLowResBadge } from '@/utils/lowResPhotos'
 import { innerSpecToPlaceholderSpec } from '@/utils/photobookSpread'
 import { bindPrintExcludeOverlay } from '@/utils/printExcludeOverlay'
 import { DEFAULT_FONT_FAMILY, loadFonts, getFontList, resolveStorageUrl } from '@/utils/fontManager'
@@ -434,6 +435,10 @@ export function registerCanvasPlugins(
   const imageDpiWarning = ENABLE_IMAGE_DPI_WARNING
     ? new ImageDpiWarningPlugin(canvas, editor, {})
     : null
+  // 같은 판정으로 저해상 사진 위에 「화질저하 예상」을 화면에만 덧그린다(인쇄·썸네일 무영향). 관리자 템플릿 작업은 제외.
+  if (ENABLE_IMAGE_DPI_WARNING) {
+    bindLowResBadge(canvas as never, () => !useSettingsStore.getState().currentSettings.editMode)
+  }
 
   const filter = new FilterPlugin(canvas, editor)
   const effect = new EffectPlugin(canvas, editor)

@@ -50,6 +50,12 @@ function findTopLevelById(objects: unknown[], id: string): FocusableObject | nul
 
 /** [계속 편집] 발견성 — 첫 미편집 요소의 페이지로 이동 후 선택 (best-effort) */
 function focusUneditedItem(item: UneditedRequiredItem): void {
+  focusCanvasObject(item.canvasIndex, item.objectId)
+}
+
+/** 해당 페이지로 이동하고 객체를 선택한다(best-effort). 저해상 사진 바꾸기 안내도 같은 규약을 쓴다. */
+export function focusCanvasObject(canvasIndex: number, objectId: string): void {
+  const item = { canvasIndex, objectId }
   try {
     const { canvas, allCanvas, setPage } = useAppStore.getState()
     const canvases = allCanvas.length > 0 ? allCanvas : canvas ? [canvas] : []
@@ -68,7 +74,7 @@ function focusUneditedItem(item: UneditedRequiredItem): void {
     }
   } catch (e) {
     // 발견성 보조 실패는 완료 흐름 판단에 영향 없음
-    console.warn('[requiredEditGate] focusUneditedItem 실패:', e)
+    console.warn('[requiredEditGate] focusCanvasObject 실패:', e)
   }
 }
 

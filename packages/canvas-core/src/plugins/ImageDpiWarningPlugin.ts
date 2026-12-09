@@ -67,6 +67,46 @@ export function computeEffectiveDpi(
   return Math.round(Math.min(dpiX, dpiY))
 }
 
+/** 경고 대상이 아닌 객체(비이미지/시스템/가이드/장식) 판정 — 배경은 대상에 포함. 편집기 저해상 목록·표시도 같은 규칙을 쓴다. */
+export function isDpiCheckTarget(obj: fabric.Object): boolean {
+  const o = obj as fabric.Object & {
+    extensionType?: string
+    meta?: { system?: boolean }
+  }
+  if (obj.type !== 'image') return false
+  if (o.meta?.system) return false
+  if (obj.excludeFromExport === true) return false
+  if (obj.id && EXCLUDED_IDS.has(obj.id)) return false
+  if (o.extensionType && EXCLUDED_EXTENSION_TYPES.has(o.extensionType)) return false
+  return true
+}
+
+/**
+ * 원본 픽셀 크기 — _originalElement 우선(필터 적용 시 getElement 가 필터 결과
+ * canvas 를 반환하는 함정 회피), naturalWidth 부재(canvas 엘리먼트)면 width 폴백.
+ */
+export function resolveImageSourceSize(obj: fabric.Object): { width: number; height: number } | null {
+  const img = obj as unknown as fabric.Image & {
+    _originalElement?: HTMLImageElement | HTMLCanvasElement
+  }
+  const element =
+    img._originalElement ?? (typeof img.getElement === 'function' ? img.getElement() : undefined)
+  if (!element) return null
+  const el = element as Partial<HTMLImageElement>
+  const width = el.naturalWidth || el.width || 0
+  const height = el.naturalHeight || el.height || 0
+  if (!(width > 0) || !(height > 0)) return null
+  return { width, height }
+}
+
+/** 객체 하나의 유효 DPI — 대상이 아니거나 판정할 수 없으면 null */
+export function objectEffectiveDpi(obj: fabric.Object): number | null {
+  if (!isDpiCheckTarget(obj)) return null
+  const source = resolveImageSourceSize(obj)
+  if (!source) return null
+  return computeEffectiveDpi(source.width, source.height, obj.getScaledWidth(), obj.getScaledHeight())
+}
+
 type FabricEventHandler = (e: fabric.IEvent) => void
 
 class ImageDpiWarningPlugin extends PluginBase {
@@ -96,51 +136,11 @@ class ImageDpiWarningPlugin extends PluginBase {
     this._canvas.on('object:modified', this._boundCheck)
   }
 
-  /** 경고 대상이 아닌 객체(비이미지/시스템/가이드/장식) 판정 — 배경은 대상에 포함 */
-  private _isExcludedTarget(obj: fabric.Object): boolean {
-    const o = obj as fabric.Object & {
-      extensionType?: string
-      meta?: { system?: boolean }
-    }
-    if (obj.type !== 'image') return true
-    if (o.meta?.system) return true
-    if (obj.excludeFromExport === true) return true
-    if (obj.id && EXCLUDED_IDS.has(obj.id)) return true
-    if (o.extensionType && EXCLUDED_EXTENSION_TYPES.has(o.extensionType)) return true
-    return false
-  }
-
-  /**
-   * 원본 픽셀 크기 — _originalElement 우선(필터 적용 시 getElement 가 필터 결과
-   * canvas 를 반환하는 함정 회피), naturalWidth 부재(canvas 엘리먼트)면 width 폴백.
-   */
-  private _resolveSourceSize(obj: fabric.Object): { width: number; height: number } | null {
-    const img = obj as unknown as fabric.Image & {
-      _originalElement?: HTMLImageElement | HTMLCanvasElement
-    }
-    const element =
-      img._originalElement ?? (typeof img.getElement === 'function' ? img.getElement() : undefined)
-    if (!element) return null
-    const el = element as Partial<HTMLImageElement>
-    const width = el.naturalWidth || el.width || 0
-    const height = el.naturalHeight || el.height || 0
-    if (!(width > 0) || !(height > 0)) return null
-    return { width, height }
-  }
-
   private _handleCheck(e: fabric.IEvent): void {
     const target = e.target
-    if (!target || this._isExcludedTarget(target)) return
-
-    const source = this._resolveSourceSize(target)
-    if (!source) return // 엘리먼트 미로드 등 — 판정 보류 (상태 오염 없음)
-
-    const dpi = computeEffectiveDpi(
-      source.width,
-      source.height,
-      target.getScaledWidth(),
-      target.getScaledHeight()
-    )
+    if (!target) return
+    // 대상 아님·엘리먼트 미로드 등 — 판정 보류 (상태 오염 없음)
+    const dpi = objectEffectiveDpi(target)
     if (dpi === null) return
 
     const low = dpi < this._minDpi

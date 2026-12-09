@@ -332,6 +332,8 @@ export default function EmbedView() {
             // 사진인화: 사진별 항목 — 정식 envelope 와 같은 additive 키(사진인화 세트 회원 완료만;
             //   캘린더/NULL 세트는 키 없음). 자격증명이 아니므로 와일드카드 송신에도 싣는다(불변식 범위 밖).
             ...(r.items ? { items: r.items } : {}),
+            // 화질이 낮은 사진을 둔 채 완료했을 때만 — 정식 envelope 와 같은 additive 키
+            ...(r.lowResPhotos ? { lowResPhotos: r.lowResPhotos } : {}),
             files: {
               coverFileId: r.files.coverFileId ?? null,
               contentFileId: r.files.contentFileId ?? null,
