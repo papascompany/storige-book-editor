@@ -4,6 +4,9 @@ import { PageList } from './PageList'
 import { useEditorStore, useCanAddPage } from '@/stores/useEditorStore'
 import { useAppStore } from '@/stores/useAppStore'
 import { cn } from '@/lib/utils'
+import { PageDeleteConfirm } from './PageDeleteConfirm'
+import { PAGE_DELETE_TITLE, pageDeleteConfirmMessage } from '@/utils/deletePageAction'
+import { isOrderFixedPageCount, useIsOrderFixedPageCount } from '@/utils/pageDeletePolicy'
 
 interface PagePanelProps {
   className?: string
@@ -23,20 +26,24 @@ export const PagePanel = memo(function PagePanel({
   const currentPageIndex = useEditorStore((state) => state.currentPageIndex)
   const deletePage = useEditorStore((state) => state.deletePage)
   const canAddMore = useCanAddPage()
+  // 주문 고정 세션은 페이지 추가 버튼을 숨긴다(canAddMorePages 도 false)
+  const orderFixedPageCount = useIsOrderFixedPageCount()
 
   const addPage = useAppStore((state) => state.addPage)
 
   const handleAddPage = useCallback(async () => {
-    if (!canAddMore) return
+    if (!canAddMore || orderFixedPageCount) return
 
     try {
       await addPage()
     } catch (error) {
       console.error('페이지 추가 실패:', error)
     }
-  }, [canAddMore, addPage])
+  }, [canAddMore, addPage, orderFixedPageCount])
 
   const handleDeleteRequest = useCallback((pageId: string) => {
+    // 주문 고정 세션은 삭제 없음(PageList 는 canDeletePage=false 로 버튼을 숨긴다 — 2차 방어)
+    if (isOrderFixedPageCount()) return
     setDeleteConfirmId(pageId)
   }, [])
 
@@ -91,17 +98,19 @@ export const PagePanel = memo(function PagePanel({
       <div className="flex items-center justify-between px-2 py-2 border-b">
         <span className="text-sm font-medium">페이지</span>
         <div className="flex items-center gap-1">
-          <button
-            onClick={handleAddPage}
-            disabled={!canAddMore}
-            className={cn(
-              'p-1 rounded hover:bg-gray-100',
-              !canAddMore && 'opacity-50 cursor-not-allowed'
-            )}
-            title={canAddMore ? '페이지 추가' : '최대 페이지 수에 도달했습니다'}
-          >
-            <Plus className="w-4 h-4" />
-          </button>
+          {!orderFixedPageCount && (
+            <button
+              onClick={handleAddPage}
+              disabled={!canAddMore}
+              className={cn(
+                'p-1 rounded hover:bg-gray-100',
+                !canAddMore && 'opacity-50 cursor-not-allowed'
+              )}
+              title={canAddMore ? '페이지 추가' : '최대 페이지 수에 도달했습니다'}
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          )}
           {onToggle && (
             <button
               onClick={onToggle}
@@ -124,33 +133,15 @@ export const PagePanel = memo(function PagePanel({
         {currentPageIndex + 1} / {pages.length}
       </div>
 
-      {/* 삭제 확인 모달 */}
-      {deleteConfirmId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-white rounded-lg shadow-xl p-4 max-w-sm mx-4">
-            <h3 className="text-lg font-semibold mb-2">페이지 삭제</h3>
-            <p className="text-gray-600 mb-4">
-              이 페이지를 삭제하시겠습니까? 이 작업은 취소할 수 없습니다.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={handleDeleteCancel}
-                className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded"
-                disabled={isDeleting}
-              >
-                취소
-              </button>
-              <button
-                onClick={handleDeleteConfirm}
-                className="px-4 py-2 bg-red-500 text-white hover:bg-red-600 rounded"
-                disabled={isDeleting}
-              >
-                {isDeleting ? '삭제 중...' : '삭제'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* 삭제 확인 모달 — 페이지 바·목록 공용 문구(「페이지 삭제」) */}
+      <PageDeleteConfirm
+        open={deleteConfirmId !== null}
+        title={PAGE_DELETE_TITLE}
+        message={pageDeleteConfirmMessage({ kind: 'pages', count: 1, pageStep: null })}
+        onConfirm={handleDeleteConfirm}
+        onCancel={handleDeleteCancel}
+        busy={isDeleting}
+      />
     </div>
   )
 })

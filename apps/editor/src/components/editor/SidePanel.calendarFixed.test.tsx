@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import type { ProductProfile } from '@storige/types'
 import SidePanel from './SidePanel'
 import { useAppStore } from '@/stores/useAppStore'
@@ -72,6 +72,11 @@ function wire(opts: { canvasCount: number; profile: ProductProfile | null; min: 
 }
 
 const deleteButtons = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.delete-btn'))
+// 페이지 삭제는 「페이지 삭제」 확인 모달을 거친다(2026-12-09 공용 로직) — 허용된 삭제만 모달이 열린다.
+const confirmPageDelete = () => {
+  const dialog = screen.getByRole('alertdialog', { name: '페이지 삭제' })
+  fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }))
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -107,6 +112,7 @@ describe('SidePanel — 고정 캔버스 수 프로파일 (캘린더)', () => {
     expect(addPageMock).toHaveBeenCalledTimes(1)
     expect(deleteButtons()).toHaveLength(4)
     fireEvent.click(deleteButtons()[1])
+    confirmPageDelete()
     expect(deletePageMock.mock.calls.map((c) => c[0])).toEqual(['c1'])
   })
 })

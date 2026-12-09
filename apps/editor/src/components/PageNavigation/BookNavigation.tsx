@@ -13,6 +13,8 @@ import { PageThumbnail } from './PageThumbnail'
 import { cn } from '@/lib/utils'
 import { showToast } from '@/stores/useToastStore'
 import { computeInnerReorder } from '@/utils/innerPageReorder'
+import { useIsOrderFixedPageCount } from '@/utils/pageDeletePolicy'
+import { PageDeleteBarButton } from '@/components/PagePanel/PageDeleteConfirm'
 
 // 모바일/터치 환경에서는 native HTML5 drag가 불안정 + long-press와 충돌 → drag 비활성
 function isTouchEnv(): boolean {
@@ -283,6 +285,13 @@ export const BookNavigation = memo(function BookNavigation({
   const [dragSourceIdx, setDragSourceIdx] = useState<number | null>(null)
   const [dragOver, setDragOver] = useState<{ idx: number; before: boolean } | null>(null)
 
+  // 「페이지 삭제」(현재 페이지) — SidePanel '페이지' 섹션과 같은 공용 로직(utils/deletePageAction)·확인 모달.
+  // 캘린더(고정 캔버스 수)·주문 고정 세션은 숨긴다. 그 밖에 지울 수 없으면 비활성 + 짧은 사유(PageDeleteBarButton).
+  const orderFixedPageCount = useIsOrderFixedPageCount()
+  const fixedPageCount = productProfile?.pages.kind === 'fixed'
+  const currentCanvasId = allCanvas[currentPageIndex]?.id
+  const showPageDelete = !fixedPageCount && !orderFixedPageCount && !!currentCanvasId
+
   // 드래그 가능 조건 — 모바일/터치 + 스프레드 모드 + 메타 미동기화 시 비활성
   // (items.length !== allCanvasLength면 reorderByIndex가 length mismatch로 거절하므로 사전 차단)
   // 사진인화: 항목(metadata.items)이 캔버스 위치(index×stride)에 묶여 있고 digital 은 2i/2i+1 앞·뒤 쌍이라
@@ -455,6 +464,11 @@ export const BookNavigation = memo(function BookNavigation({
       >
         <NextIcon className="h-4 w-4" />
       </button>
+
+      {/* 페이지 삭제 — 현재 페이지(데스크톱 세로 막대·휴대폰 하단 막대 모두 표시) */}
+      {showPageDelete && (
+        <PageDeleteBarButton targetId={currentCanvasId} mode="canvas" orientation={orientation} idPrefix="book-nav-page-delete" />
+      )}
     </nav>
   )
 })

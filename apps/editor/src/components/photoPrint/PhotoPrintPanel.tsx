@@ -10,6 +10,7 @@ import { applyPhotoPrintItem, resolvePhotoItemIndexForCanvas } from '@/utils/pho
 import { applyAllPhotoPrint } from '@/utils/photoPrintRehydrateAll'
 import { photoPrintCopiesTotal, photoPrintReducibleCopies, totalCopiesFixHint } from '@/utils/photoPrintCompleteGuard'
 import { saveNowRegistry } from '@/utils/saveNowRegistry'
+import { useIsOrderFixedPageCount } from '@/utils/pageDeletePolicy'
 
 /**
  * PhotoPrintPanel — 좌측 메뉴 `PHOTO_PRINT`(사진인화) 패널 (CalendarPanel 과 같은 구조)
@@ -91,6 +92,8 @@ export default function PhotoPrintPanel() {
 
 /** 런처 orderOptions.totalCopies 가 있을 때만 — 합계가 다르면 완료가 막힌다(photoPrintCompleteGuard) */
 function TotalCopiesBadge({ items, ordered, minCopies }: { items: PhotoItem[]; ordered: number; minCopies: number }) {
+  // 주문 고정(페이지 삭제 없음)이면 사진 삭제 대신 매수 조정만 안내한다.
+  const orderFixed = useIsOrderFixedPageCount()
   const total = photoPrintCopiesTotal(items)
   const ok = total === ordered
   return (
@@ -103,7 +106,7 @@ function TotalCopiesBadge({ items, ordered, minCopies }: { items: PhotoItem[]; o
       )}
     >
       합계 {total}매 / 주문 {ordered}매
-      {!ok && ` — ${totalCopiesFixHint(total, ordered, photoPrintReducibleCopies(items, minCopies))}`}
+      {!ok && ` — ${totalCopiesFixHint(total, ordered, photoPrintReducibleCopies(items, minCopies), orderFixed)}`}
     </p>
   )
 }

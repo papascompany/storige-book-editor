@@ -203,6 +203,14 @@ export function hasHostPageCountLimit(l: HostPageLimits | undefined): boolean {
   return typeof l?.pageCountMin === 'number' || typeof l?.pageCountMax === 'number'
 }
 
+/**
+ * 호스트가 쪽수를 단일 값으로 고정했는가(pageCountMin === pageCountMax, 둘 다 보냄).
+ * 주문 쪽수가 정해진 세션 → 페이지 삭제 금지 판정(utils/pageDeletePolicy)에 쓴다.
+ */
+export function isHostPageCountFixed(l: HostPageLimits | undefined): boolean {
+  return typeof l?.pageCountMin === 'number' && l.pageCountMin === l.pageCountMax
+}
+
 /** 호스트 쪽수 범위를 보낸 쪽(키별). pageStep 단독은 어느 쪽도 아니다. */
 export interface HostPageLimitSides {
   min: boolean

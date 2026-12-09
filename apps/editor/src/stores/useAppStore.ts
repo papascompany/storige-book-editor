@@ -22,6 +22,7 @@ import { syncCanvasContainerOrder } from '@/utils/innerPageReorder'
 import { bindPrintExcludeOverlay } from '@/utils/printExcludeOverlay'
 import { useEditorStore } from '@/stores/useEditorStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
+import { isOrderFixedPageCount } from '@/utils/pageDeletePolicy'
 import { TemplateType } from '@storige/types'
 import type { UneditedRequiredItem } from '@/utils/requiredEditCheck'
 import { resolveInnerPageCutSizeMm } from '@/utils/hardcoverWrap'
@@ -953,6 +954,11 @@ export const useAppStore = create<AppState & AppActions>()((set, get) => ({
   },
 
   deletePage: (canvasId: string) => {
+    // 주문 고정 세션(사진인화 주문 총 매수 / 호스트 쪽수 단일 값)은 어떤 UI 경로로도 페이지를 지우지 않는다.
+    if (isOrderFixedPageCount()) {
+      console.warn('[AppStore] 주문 고정 세션 — 페이지 삭제 차단')
+      return
+    }
     const { allCanvas, allEditors, setPage, updateObjects, takeCanvasScreenshot } = get()
     const currentIndex = allCanvas.findIndex((cvs: FabricCanvas) => cvs.id === get().canvas?.id)
 

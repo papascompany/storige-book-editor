@@ -10,6 +10,7 @@ import {
   type PageStepBasis,
 } from '@/utils/pageStep'
 import { bindingPageBounds, type HostPageLimitSides } from '@/utils/hostPageLimits'
+import { isOrderFixedPageCount } from '@/utils/pageDeletePolicy'
 
 /**
  * 에디터 세션 상태 관리
@@ -52,6 +53,12 @@ interface EditorState {
    * (키별 대체 — bindingPageBounds). 스프레드 로더만 설정하며 persist 하지 않는다.
    */
   hostPageLimitSides: HostPageLimitSides
+  /**
+   * 호스트가 내지 쪽수를 단일 값으로 고정(pageCountMin === pageCountMax)했는가.
+   * 단일·스프레드 로더가 검증된 호스트 한도(isHostPageCountFixed)로 설정한다(persist 안 함).
+   * 사진인화가 아닌 세트의 「주문 고정」 판정 신호 — utils/pageDeletePolicy.
+   */
+  hostPageCountFixed: boolean
   /**
    * 캔버스 1장이 담는 **물리 페이지 수**. 낱장 내지=1, 펼침면(2-up) 내지=2.
    * pageCountRange·제본 제약은 물리 페이지 기준이라, 펼침면 세션에서 캔버스 수를 그대로
@@ -144,6 +151,7 @@ const initialState: EditorState = {
   pageCountRange: [1, 100],
   bindingType: null,
   hostPageLimitSides: { min: false, max: false },
+  hostPageCountFixed: false,
   pagesPerCanvas: 1,
   pageStep: null,
   padToPageStep: false,
@@ -263,6 +271,8 @@ export const useEditorStore = create<EditorState & EditorActions>()(
       },
 
       deletePage: (pageId: string) => {
+        // 주문 고정 세션(사진인화 주문 총 매수 / 호스트 쪽수 단일 값)은 어떤 경로로도 페이지를 지우지 않는다.
+        if (isOrderFixedPageCount()) return
         const { pages, currentPageIndex } = get()
         const pageIndex = pages.findIndex((p) => p.id === pageId)
 
@@ -357,6 +367,8 @@ export const useEditorStore = create<EditorState & EditorActions>()(
         const page = pages.find((p) => p.id === pageId)
 
         if (!page) return false
+        // 주문 고정 세션은 페이지 삭제 없음(UI 숨김의 스토어 차단)
+        if (isOrderFixedPageCount()) return false
         if (!page.deleteable) return false
         if (page.required) return false
 
@@ -385,6 +397,9 @@ export const useEditorStore = create<EditorState & EditorActions>()(
         const { canAddPage, pageCountRange, bindingType, hostPageLimitSides, pagesPerCanvas } = get()
 
         if (!canAddPage) return false
+        // 주문 고정 세션은 사용자 페이지 추가 없음. 이 게이트는 UI 전용(useCanAddPage — SpreadPagePanel·PagePanel)이고
+        // 시스템 증설(로더 시드·복원 증설·내지 PDF 앉히기)은 useAppStore.addPage/addInnerPage 를 직접 불러 영향 없다.
+        if (isOrderFixedPageCount()) return false
 
         const canvasCount = innerCanvasCount(get())
         const per = pagesPerCanvas || 1

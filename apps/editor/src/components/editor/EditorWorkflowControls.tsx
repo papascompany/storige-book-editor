@@ -27,6 +27,7 @@ import { ensureSeatExistingContentPdf, isEditorOutputContentFile, seatContentPdf
 import { showToast } from '../../stores/useToastStore'
 import { describeError } from '../../utils/safeErrorLog'
 import { ContentPdfAttachModal } from './ContentPdfAttachModal'
+import { useIsOrderFixedPageCount } from '../../utils/pageDeletePolicy'
 
 interface Props {
   templateSetId?: string | null
@@ -55,6 +56,8 @@ export function EditorWorkflowControls({
 }: Props) {
   const [templateSet, setTemplateSet] = useState<TemplateSet | null>(null)
   const [showAttachModal, setShowAttachModal] = useState(false)
+  // 주문 고정 세션은 내지 PDF 첨부 시 '자동확장'(사용자 선택 페이지 추가)을 제안하지 않는다.
+  const orderFixedPageCount = useIsOrderFixedPageCount()
   const [attached, setAttached] = useState<{
     fileId: string
     pageCount: number | null
@@ -273,7 +276,7 @@ export function EditorWorkflowControls({
           sessionId={attachSessionId}
           guestToken={guestToken}
           currentContentPageCount={currentContentPageCount}
-          canAddPage={!!templateSet.canAddPage}
+          canAddPage={!!templateSet.canAddPage && !orderFixedPageCount}
           // 검증 기준은 templateSet 판형으로 주입한다.
           trimSize={{ width: templateSet.width, height: templateSet.height }}
           // 도련 자동변환 — 모달 orderOptions.bleed 하드코드(3) 치환용

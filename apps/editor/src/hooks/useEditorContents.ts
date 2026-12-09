@@ -65,6 +65,7 @@ import {
   resolveSeedPageCount,
   resolveStorePageLimits,
   settingsPageBounds,
+  isHostPageCountFixed,
   warnPageStepMismatch,
 } from '@/utils/hostPageLimits'
 import { Sentry } from '@/lib/sentry'
@@ -1691,6 +1692,8 @@ export function useEditorContents(): UseEditorContentsReturn {
         pageStep: singleStoreLimits.pageStep,
         padToPageStep: singleStoreLimits.padToPageStep,
         pageStepBasis: { isSpreadMode: false, regionScope: null },
+        // 호스트 쪽수 단일 값 고정(min === max) — 페이지 삭제 금지 판정(utils/pageDeletePolicy)
+        hostPageCountFixed: isHostPageCountFixed(config),
       })
       try {
         if (templateDetails.length > 0) {
@@ -2296,6 +2299,8 @@ export function useEditorContents(): UseEditorContentsReturn {
         bindingType: toBindingType(config.bindingType),
         // 호스트 범위를 보낸 쪽은 제본 한도 미적용(키별). 범위 없음 = {min:false,max:false} → 제본 최소·최대 그대로 적용.
         hostPageLimitSides: hostSides,
+        // 호스트 쪽수 단일 값 고정(min === max) — 페이지 삭제 금지 판정(utils/pageDeletePolicy)
+        hostPageCountFixed: isHostPageCountFixed(config),
         // 펼침면(2-up) 내지는 캔버스 1장 = 물리 2페이지. 페이지 상/하한 비교의 단위를 맞춘다.
         pagesPerCanvas: isSpreadInners ? 2 : 1,
         // 내지 증감 단위(null=제약 없음). 추가/삭제 단위 + 편집완료 배수 가드에 사용.

@@ -3,6 +3,7 @@ import { PageItem } from './PageItem'
 import { useEditorStore } from '@/stores/useEditorStore'
 import { useAppStore } from '@/stores/useAppStore'
 import type { EditPage } from '@storige/types'
+import { useIsOrderFixedPageCount } from '@/utils/pageDeletePolicy'
 
 interface PageListProps {
   onDeletePage?: (pageId: string) => void
@@ -13,6 +14,8 @@ export const PageList = memo(function PageList({ onDeletePage }: PageListProps) 
   const currentPageIndex = useEditorStore((state) => state.currentPageIndex)
   const goToPage = useEditorStore((state) => state.goToPage)
   const canDeletePage = useEditorStore((state) => state.canDeletePage)
+  // 주문 고정 세션은 삭제 버튼 없음(canDeletePage 도 false — 판정 입력 변화에 다시 렌더하려고 구독)
+  const orderFixedPageCount = useIsOrderFixedPageCount()
 
   const screenshots = useAppStore((state) => state.screenshots)
   const setPage = useAppStore((state) => state.setPage)
@@ -53,7 +56,7 @@ export const PageList = memo(function PageList({ onDeletePage }: PageListProps) 
           thumbnail={screenshots[index]}
           onSelect={handleSelect}
           onDelete={handleDelete}
-          canDelete={canDeletePage(page.id)}
+          canDelete={!orderFixedPageCount && canDeletePage(page.id)}
         />
       ))}
     </div>
