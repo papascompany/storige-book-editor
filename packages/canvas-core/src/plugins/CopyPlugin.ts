@@ -110,6 +110,8 @@ class CopyPlugin extends PluginBase {
       o?.movable === false ||
       o?.deleteable === false ||
       o?.contentEditable === false ||
+      // 사진인화 사진틀(런타임 __keepFrame, 2026-12-09) — 판형 고정 틀은 복제하지 않는다.
+      o?.__keepFrame === true ||
       // user 레벨 고급잠금은 본인이 건 '내 잠금' — 복제 허용(레이어 행 mine 판정과 정합).
       // designer+ 레벨만 템플릿 보호로 간주해 차단(판정 불일치 해소).
       (o?.lockInfo?.isLocked === true && o?.lockInfo?.lockLevel !== 'user')

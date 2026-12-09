@@ -114,6 +114,8 @@ type FramePickerHost = fabric.Object & { _openFramePicker?: () => Promise<boolea
 interface BarState extends BarPlacement {
   showClone: boolean
   showDelete: boolean
+  /** 삭제가 틀이 아니라 사진만 지우는가(사진인화 사진틀) — 버튼 이름 「사진 삭제」 */
+  deletePhotoOnly: boolean
   adjust: AdjustAction
   photo: PhotoAction
 }
@@ -189,6 +191,10 @@ export default function ObjectActionBar() {
         copyPlugin != null &&
         selection.every((obj) => !copyPlugin.isCloneProtected(obj))
     }
+    // 사진인화 사진틀(__keepFrame, 2026-12-09): 삭제는 사진만 지운다 — 빈 틀이면 지울 것이 없으니 숨기고,
+    // 채워진 틀이면 「사진 삭제」로 보인다(ObjectPlugin.del 이 틀을 남김). 복제는 CopyPlugin 이 막는다.
+    const keepFrame = !editMode && selection.length === 1 && (selection[0] as { __keepFrame?: boolean }).__keepFrame === true
+    if (keepFrame) showDelete = showDelete && adjust === 'enter'
     if (adjust === 'exit') {
       // adjust 중엔 사진만 다룬다 — 복제·삭제는 숨기고 「완료」만
       showClone = false
@@ -221,7 +227,7 @@ export default function ObjectActionBar() {
     const rawY = offsetY + rect.top - BAR_GAP_PX
     const { x, y } = clampBarPosition(rawX, rawY, containerW, containerH, estBarWidth, estBarHeight)
 
-    return { x: Math.round(x), y: Math.round(y), showClone, showDelete, adjust, photo }
+    return { x: Math.round(x), y: Math.round(y), showClone, showDelete, adjust, photo, deletePhotoOnly: keepFrame }
   }, [canvas, editMode, getPlugin, estBarWidth, estBarHeight])
 
   useEffect(() => {
@@ -249,6 +255,7 @@ export default function ObjectActionBar() {
           prev.y === next.y &&
           prev.showClone === next.showClone &&
           prev.showDelete === next.showDelete &&
+          prev.deletePhotoOnly === next.deletePhotoOnly &&
           prev.adjust === next.adjust &&
           prev.photo === next.photo
         ) {
@@ -367,7 +374,13 @@ export default function ObjectActionBar() {
           </button>
         )}
         {bar.showDelete && (
-          <button type="button" aria-label="삭제" onClick={handleDelete} className={buttonClass}>
+          <button
+            type="button"
+            aria-label={bar.deletePhotoOnly ? '사진 삭제' : '삭제'}
+            title={bar.deletePhotoOnly ? '틀은 두고 사진만 지웁니다' : undefined}
+            onClick={handleDelete}
+            className={buttonClass}
+          >
             <Trash2 className={isCoarse ? 'h-5 w-5' : 'h-4 w-4'} />
           </button>
         )}

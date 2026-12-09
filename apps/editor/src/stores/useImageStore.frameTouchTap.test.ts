@@ -104,6 +104,32 @@ describe('사진틀 터치 탭', () => {
     expect(selectFiles).toHaveBeenCalledTimes(1)
   })
 
+  describe('사진인화 사진틀 고정(2026-12-09)', () => {
+    it('고객 화면의 사진인화 틀은 이동·크기·회전 잠금, 핸들 숨김, __keepFrame', () => {
+      useSettingsStore.getState().setProductProfile(photoProfile)
+      const { frame } = setup()
+      const f = frame as Record<string, unknown>
+      expect(f.lockMovementX).toBe(true)
+      expect(f.lockMovementY).toBe(true)
+      expect(f.lockScalingX).toBe(true)
+      expect(f.lockRotation).toBe(true)
+      expect(f.hasControls).toBe(false)
+      expect(f.__keepFrame).toBe(true)
+    })
+
+    it('템플릿 편집(editMode)·사진인화가 아닌 세트에는 걸지 않는다', () => {
+      useSettingsStore.getState().setProductProfile(photoProfile)
+      useSettingsStore.setState((s) => ({ currentSettings: { ...s.currentSettings, editMode: true } }))
+      const a = setup().frame as Record<string, unknown>
+      expect(a.__keepFrame).toBeUndefined()
+      expect(a.lockMovementX).toBeUndefined()
+      useSettingsStore.setState((s) => ({ currentSettings: { ...s.currentSettings, editMode: false } }))
+      useSettingsStore.getState().setProductProfile(null)
+      const b = setup().frame as Record<string, unknown>
+      expect(b.__keepFrame).toBeUndefined()
+    })
+  })
+
   describe('사진인화 빈 틀 여러 장 선택(2026-12-09)', () => {
     const fileOf = (n: string) => new File([new Uint8Array([1])], n, { type: 'image/jpeg' })
     const optsOf = (i = 0) => (selectFiles.mock.calls[i] as unknown as [{ multiple?: boolean }])[0]

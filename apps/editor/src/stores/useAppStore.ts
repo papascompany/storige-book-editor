@@ -58,6 +58,8 @@ interface AppState {
   // 공유: 객체 삭제 확인 모달 상태 (전 상품 적용)
   deleteConfirmOpen: boolean
   deleteConfirmCount: number
+  /** 확인 대상이 사진인화 사진틀뿐(틀은 남기고 사진만 지움) — 모달 문구 「사진 삭제」 */
+  deleteConfirmPhotoOnly: boolean
 
   // 필수 편집 요소 미편집 경고 모달 상태 (비차단 — '그래도 완료' 가능)
   requiredEditConfirmOpen: boolean
@@ -382,6 +384,7 @@ export const useAppStore = create<AppState & AppActions>()((set, get) => ({
   activeSelection: [],
   deleteConfirmOpen: false,
   deleteConfirmCount: 0,
+  deleteConfirmPhotoOnly: false,
   requiredEditConfirmOpen: false,
   requiredEditConfirmItems: [],
   triggerSelectionRefresh: 0,
@@ -1310,7 +1313,17 @@ export const useAppStore = create<AppState & AppActions>()((set, get) => ({
         ? activeSelection
         : (canvas.getActiveObjects?.() ?? [])
     if (!sel || sel.length === 0) return
-    set({ deleteConfirmOpen: true, deleteConfirmCount: sel.length })
+    // 사진인화 사진틀(__keepFrame): 삭제는 사진만 — 채워진 틀이 하나도 없으면 지울 것이 없어 창을 띄우지 않는다.
+    const keepFrame = (o: unknown) => (o as { __keepFrame?: boolean } | null)?.__keepFrame === true
+    const photoOnly = sel.every(keepFrame)
+    if (photoOnly) {
+      const objs = canvas.getObjects?.() ?? []
+      const filled = sel.some((f) =>
+        objs.some((o) => o.extensionType === 'fillImage' && (o as { parentLayerId?: unknown }).parentLayerId === f.id),
+      )
+      if (!filled) return
+    }
+    set({ deleteConfirmOpen: true, deleteConfirmCount: sel.length, deleteConfirmPhotoOnly: photoOnly })
   },
   confirmDeleteSelection: () => {
     const { getPlugin, updateObjects, canvas } = get()
@@ -1319,9 +1332,9 @@ export const useAppStore = create<AppState & AppActions>()((set, get) => ({
     canvas?.discardActiveObject?.()
     canvas?.requestRenderAll?.()
     updateObjects()
-    set({ deleteConfirmOpen: false, deleteConfirmCount: 0, activeSelection: [] })
+    set({ deleteConfirmOpen: false, deleteConfirmCount: 0, deleteConfirmPhotoOnly: false, activeSelection: [] })
   },
-  cancelDeleteSelection: () => set({ deleteConfirmOpen: false, deleteConfirmCount: 0 }),
+  cancelDeleteSelection: () => set({ deleteConfirmOpen: false, deleteConfirmCount: 0, deleteConfirmPhotoOnly: false }),
 
   // ── 필수 편집 요소 미편집 경고 (비차단) ──
   // requiredEditGate.confirmRequiredEditsBeforeComplete 가 요청하고 RequiredEditConfirmModal

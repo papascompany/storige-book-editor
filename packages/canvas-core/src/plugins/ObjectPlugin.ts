@@ -311,6 +311,12 @@ class ObjectPlugin extends PluginBase {
         }
       }
 
+      // 틀 유지 표시(__keepFrame, 런타임 전용 — 사진인화 세트의 사진틀, 2026-12-09):
+      // editMode 가 아니면 틀은 남기고 채워진 사진만 지운다(아래 fillImage 제거 경로를 그대로 탄다).
+      const keepFrames = this._options.editMode
+        ? []
+        : activeObject.filter((obj) => (obj as any)?.__keepFrame === true)
+
       // 모든 선택된 객체에 대해 연관된 fillImage 찾기 및 제거
       activeObject.forEach((obj) => {
         if (obj && obj.id) {
@@ -324,6 +330,10 @@ class ObjectPlugin extends PluginBase {
           if (fillImage) {
             fillImage.clipPath = undefined
             canvas.remove(fillImage)
+          }
+          if (keepFrames.includes(obj)) {
+            ;(obj as any).fillImage = null
+            return
           }
 
           // 연관된 모양틀 요소들 찾기 및 제거 (outline과 moldIcon)
@@ -371,8 +381,9 @@ class ObjectPlugin extends PluginBase {
         }
       })
 
-      // 선택된 객체 제거
-      canvas.remove(...activeObject)
+      // 선택된 객체 제거(틀 유지 표시 객체는 남긴다)
+      const toRemove = activeObject.filter((obj) => !keepFrames.includes(obj))
+      if (toRemove.length > 0) canvas.remove(...toRemove)
       canvas.discardActiveObject()
 
       canvas.onHistory()

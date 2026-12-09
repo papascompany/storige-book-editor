@@ -72,6 +72,24 @@ export async function prepareMobileUploadFile(file: File): Promise<File | null> 
   return null
 }
 
+/**
+ * 사진인화 사진틀 고정 — 이동·크기·회전 잠금, 핸들 숨김, 런타임 `__keepFrame`(저장 안 됨: 삭제는 사진만·복제 차단).
+ * 선택(selectable)은 유지한다 — 탭하면 사진 교체·맞춤 버튼 줄이 뜬다.
+ */
+export function lockPhotoPrintFrame(frame: FabricObject): void {
+  frame.set({
+    lockMovementX: true,
+    lockMovementY: true,
+    lockScalingX: true,
+    lockScalingY: true,
+    lockRotation: true,
+    lockSkewingX: true,
+    lockSkewingY: true,
+    hasControls: false,
+  } as Partial<FabricObject>)
+  ;(frame as FabricObject & { __keepFrame?: boolean }).__keepFrame = true
+}
+
 /** 프로파일 세트 사진틀 채우기에서 업로드·불러오기가 실패했을 때 안내(2026-12-09 — base64 폴백 대신) */
 export const FRAME_PHOTO_UPLOAD_FAILED_MESSAGE = '사진을 올리지 못했습니다. 인터넷 연결을 확인하고 다시 넣어 주세요.'
 
@@ -1238,6 +1256,12 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
     }
 
     frame.set({ hoverCursor: 'pointer', moveCursor: 'pointer' })
+    // 사진인화 세트의 사진틀은 판형(인화 영역)이 고정이다(2026-12-09) — 고객 화면에서 이동·크기·회전 핸들을 막고
+    // 삭제는 사진만(ObjectPlugin.del 의 __keepFrame), 복제는 막는다(CopyPlugin.isCloneProtected).
+    // 템플릿 편집(editMode)에는 걸지 않는다. lock* 은 저장 속성이지만 사진인화 세션에서는 늘 고정이라 무해하다.
+    if (isPhotoPrintSession() && !useSettingsStore.getState().currentSettings.editMode) {
+      lockPhotoPrintFrame(frame)
+    }
     // 빈 틀은 편집 화면에서만 체크무늬로(인쇄·썸네일 무변경)
     bindEmptyFrameChecker(canvas as never, frame as never, () => !isFilled())
 

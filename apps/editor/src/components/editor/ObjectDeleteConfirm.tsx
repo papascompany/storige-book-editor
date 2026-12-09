@@ -17,6 +17,7 @@ import { useAppStore } from '@/stores/useAppStore'
 export function ObjectDeleteConfirm() {
   const open = useAppStore((s) => s.deleteConfirmOpen)
   const count = useAppStore((s) => s.deleteConfirmCount)
+  const photoOnly = useAppStore((s) => s.deleteConfirmPhotoOnly)
   const requestDeleteSelection = useAppStore((s) => s.requestDeleteSelection)
   const confirmDeleteSelection = useAppStore((s) => s.confirmDeleteSelection)
   const cancelDeleteSelection = useAppStore((s) => s.cancelDeleteSelection)
@@ -109,7 +110,7 @@ export function ObjectDeleteConfirm() {
             <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
               <Trash className="w-5 h-5 text-red-600" />
             </div>
-            <h3 className="text-lg font-semibold text-gray-900">객체 삭제</h3>
+            <h3 className="text-lg font-semibold text-gray-900">{photoOnly ? '사진 삭제' : '객체 삭제'}</h3>
           </div>
           <button
             type="button"
@@ -125,8 +126,9 @@ export function ObjectDeleteConfirm() {
           <div className="flex items-start gap-3">
             <Warning className="w-5 h-5 text-amber-500 mt-0.5 shrink-0" />
             <p className="text-sm text-gray-700 leading-relaxed">
-              선택한 객체{count > 1 ? ` ${count}개` : ''}를 삭제합니다. 이 작업은 되돌리기로만
-              복구할 수 있습니다. 계속할까요?
+              {photoOnly
+                ? '틀 안의 사진만 지웁니다. 사진 틀은 그대로 남습니다. 계속할까요?'
+                : `선택한 객체${count > 1 ? ` ${count}개` : ''}를 삭제합니다. 이 작업은 되돌리기로만 복구할 수 있습니다. 계속할까요?`}
             </p>
           </div>
         </div>

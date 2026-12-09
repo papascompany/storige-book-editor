@@ -64,6 +64,7 @@ const fakeCopyPlugin = {
     o.movable === false ||
     o.deleteable === false ||
     o.contentEditable === false ||
+    (o as { __keepFrame?: boolean }).__keepFrame === true ||
     (o.lockInfo?.isLocked === true && o.lockInfo.lockLevel !== 'user'),
   clone: vi.fn(),
 }
@@ -418,5 +419,36 @@ describe('ObjectActionBar — 사진틀 「사진 넣기」·「사진 교체」
     wire([locked])
     render(<ObjectActionBar />)
     expect(screen.queryByLabelText('사진 넣기')).toBeNull()
+  })
+})
+
+// -- ⑦ 사진인화 사진틀(__keepFrame) — 삭제는 사진만(2026-12-09) ------------------------
+
+describe('ObjectActionBar — 사진인화 사진틀 「사진 삭제」', () => {
+  const plugin = (filled: boolean) => ({
+    canAdjust: () => filled,
+    isAdjusting: () => false,
+    enterAdjust: vi.fn(),
+    exitAdjust: vi.fn(),
+  })
+
+  it('채워진 사진인화 틀 → 「사진 삭제」(틀 유지), 복제 없음', () => {
+    fakeFramePlugin = plugin(true)
+    wire([makeObj({ id: 'frame-1', __keepFrame: true } as Partial<FakeObj>)])
+    render(<ObjectActionBar />)
+    expect(screen.getByLabelText('사진 삭제')).toBeTruthy()
+    expect(screen.queryByLabelText('삭제')).toBeNull()
+    expect(screen.queryByLabelText('복제')).toBeNull()
+    fireEvent.click(screen.getByLabelText('사진 삭제'))
+    expect(requestDeleteSelection).toHaveBeenCalledTimes(1)
+  })
+
+  it('빈 사진인화 틀 → 지울 사진이 없어 삭제 버튼 없음', () => {
+    fakeFramePlugin = plugin(false)
+    wire([makeObj({ id: 'frame-1', __keepFrame: true, _openFramePicker: vi.fn(async () => true) } as Partial<FakeObj>)])
+    render(<ObjectActionBar />)
+    expect(screen.queryByLabelText('사진 삭제')).toBeNull()
+    expect(screen.queryByLabelText('삭제')).toBeNull()
+    expect(screen.getByLabelText('사진 넣기')).toBeTruthy()
   })
 })
