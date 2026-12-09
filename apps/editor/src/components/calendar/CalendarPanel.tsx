@@ -452,7 +452,7 @@ function AnniversarySection({ anniversaries, start, data, form, setForm, formErr
         <h3 className="text-xs font-semibold text-editor-text">기념일 관리</h3>
         <Button variant="outline" size="sm" onClick={openAdd}>추가</Button>
       </div>
-      <p className="text-xs text-editor-text-muted">달력의 날짜칸을 더블클릭하면 그 날짜로 바로 추가·수정할 수 있습니다.</p>
+      <p className="text-xs text-editor-text-muted">달력의 날짜칸을 더블클릭(휴대폰·태블릿은 한 번 탭)하면 그 날짜로 바로 추가·수정할 수 있습니다.</p>
 
       {anniversaries.length === 0 ? (
         <p className="py-2 text-center text-xs text-editor-text-muted">등록된 기념일이 없습니다.</p>
