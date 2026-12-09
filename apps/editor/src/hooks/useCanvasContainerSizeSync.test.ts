@@ -173,6 +173,36 @@ describe('useCanvasContainerSizeSync', () => {
     expect(editor.emit).toHaveBeenCalledWith('sizeChange', { width: 520, height: 600 })
   })
 
+  it('자동 맞춤 배율 그대로면 화면이 커져 페이지가 들어가도 다시 맞춘다(하단 시트 닫힘)', () => {
+    const { canvas } = makeFakeCanvas({ width: 375, height: 300, workspaceSize: 100 })
+    const { editor, wsPlugin } = makeFakeEditor()
+    ;(wsPlugin as Record<string, unknown>).isAtAutoZoom = () => true
+    wireStore(canvas, editor)
+    const { ref, setSize } = makeContainer(375, 300)
+
+    renderHook(() => useCanvasContainerSizeSync(true, ref))
+    setSize(375, 600) // 시트가 닫혀 편집 영역이 커짐
+    fireResizeAndFlush()
+
+    expect(wsPlugin.setZoomAuto).toHaveBeenCalledTimes(1)
+    expect(wsPlugin.setCenterPointOf).not.toHaveBeenCalled()
+  })
+
+  it('사용자가 확대·축소한 배율이면 종전처럼 들어갈 때 가운데만 옮긴다', () => {
+    const { canvas } = makeFakeCanvas({ width: 375, height: 300, workspaceSize: 100 })
+    const { editor, wsPlugin } = makeFakeEditor()
+    ;(wsPlugin as Record<string, unknown>).isAtAutoZoom = () => false
+    wireStore(canvas, editor)
+    const { ref, setSize } = makeContainer(375, 300)
+
+    renderHook(() => useCanvasContainerSizeSync(true, ref))
+    setSize(375, 600)
+    fireResizeAndFlush()
+
+    expect(wsPlugin.setCenterPointOf).toHaveBeenCalledTimes(1)
+    expect(wsPlugin.setZoomAuto).not.toHaveBeenCalled()
+  })
+
   it('폭 변화 + 페이지가 안 들어가면(미적합): setZoomAuto 로 자동 맞춤', () => {
     // workspace 1000px @zoom1 > 520*0.95 → 미적합 (첫 apply no-op 을 위해 컨테이너 동일 치수 시작)
     const { canvas } = makeFakeCanvas({ width: 800, height: 600, workspaceSize: 1000 })

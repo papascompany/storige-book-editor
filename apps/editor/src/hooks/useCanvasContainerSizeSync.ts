@@ -100,7 +100,11 @@ export function useCanvasContainerSizeSync(
               // 5% 여백을 둬서 경계에서의 미세 진동(자동맞춤 ↔ 중앙이동 반복) 방지.
               const PADDING = 0.95
               const fits = wsScreenW <= w * PADDING && wsScreenH <= h * PADDING
-              if (fits) {
+              // 자동 맞춤 배율 그대로면(사용자가 확대·축소하지 않음) 커질 때도 다시 맞춘다 —
+              // 휴대폰 하단 시트를 열면 작게 맞춰지고, 닫아도 「들어간다」고 가운데만 옮겨 작은 채로 남던 문제.
+              if (ws.isAtAutoZoom?.() === true) {
+                ws.setZoomAuto?.()
+              } else if (fits) {
                 ws.setCenterPointOf?.(workspace)
               } else {
                 ws.setZoomAuto?.()

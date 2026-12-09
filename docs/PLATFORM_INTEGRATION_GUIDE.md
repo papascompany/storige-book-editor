@@ -975,6 +975,7 @@ curl -X POST "https://api.papascompany.co.kr/api/auth/shop-session" \
 > - 「이대로 완료」를 누른 뒤부터 종전 흐름(저장 → `editor.complete`)이 그대로 진행됩니다. 그래서 버튼을 누른 때와 `editor.complete` 가 오는 때 사이에 고객 확인 시간이 끼어듭니다.
 > - 「수정하러 돌아가기」(또는 Esc·바깥 누름)는 **아무 이벤트도 보내지 않고** 편집 화면으로 돌아갑니다. 호스트는 별도 처리가 필요 없습니다.
 > - 호스트가 SDK 인스턴스의 `complete()` 로 완료를 요청하는 경로에는 미리보기가 끼지 않습니다(종전 그대로).
+> - 완료가 끝나면(회원 세션) 편집기가 「편집이 완료되었습니다 … 이 창은 닫아도 됩니다」 끝 화면을 띄웁니다. `editor.complete` 를 받아 편집기를 닫거나 화면을 넘기는 호스트는 이 화면이 그대로 함께 사라지므로 바꿀 것이 없습니다. 비회원(`needsAuth`)·작업 정보 없음은 종전처럼 안내 문구만 나옵니다.
 > - 페이지별 이미지를 호스트 화면에 따로 보여야 하면 `GET /api/files/:fileId/thumbnail?page=N&width=W`(사이트 API 키, 서버에서 중계)를 쓰세요. `files.thumbnailUrl` 은 비어 있을 수 있고 상대 경로라 그대로 `<img>` 에 쓰기에 맞지 않습니다.
 
 > **`editor.complete` 페이로드 구조 주의:** `coverFileId`·`contentFileId`·`thumbnailUrl` 은 최상위가 아니라 **`files` 객체 안에 중첩**되고, `pages` 는 **`{initial, final}` 객체**입니다. 이 shape 은 **동결 계약**이라 평탄화되지 않습니다 — `payload.coverFileId` 를 읽는 파서는 항상 `undefined` 를 얻고, `pages` 를 숫자로 가정하면 그대로 깨집니다. `product`(2026-10-17 additive, 3.1)·`items`(2026-10-19 additive — 사진인화 세트, 2026-10-21 운영 반영)는 최상위 **선택** 키이며 이 중첩 구조·`files`·`pages` 는 바뀌지 않습니다.

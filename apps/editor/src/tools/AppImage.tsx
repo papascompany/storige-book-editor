@@ -19,6 +19,7 @@ import {
 import { showToast } from '@/stores/useToastStore'
 import { applyAllPhotoPrint } from '@/utils/photoPrintRehydrateAll'
 import { checkPhotoPrintPhotoCount } from '@/utils/photoPrintUpload'
+import { findPhotoTargetFrame } from '@/utils/photoTargetFrame'
 
 // 자동편집 정렬 모드 옵션 (PhotoSortMode 와 동기)
 const AUTOFILL_SORT_OPTIONS: { value: PhotoSortMode; label: string }[] = [
@@ -393,6 +394,17 @@ export default function AppImage() {
         // core API를 사용하여 이미지 로드 및 캔버스에 추가
         const { core } = await import('@storige/canvas-core')
 
+        // 선택된 사진틀(선택이 없으면 현재 페이지의 첫 빈 틀)이 있으면 그 틀에 채운다.
+        const targetFrame = findPhotoTargetFrame(canvas)
+        if (targetFrame?._fillFrameWithImage) {
+          canvas.onHistory()
+          const img = await core.imageFromURL(src, { crossOrigin: 'anonymous' })
+          if (img) await targetFrame._fillFrameWithImage(img)
+          bumpUsage()
+          if (isCoarsePointer) tapMenu(null)
+          return
+        }
+
         await core.addImageFromURL(canvas, src, {
           left: workspaceCenter.x,
           top: workspaceCenter.y,
@@ -417,7 +429,7 @@ export default function AppImage() {
       canvas.onHistory()
       showToast('이미지를 추가하지 못했습니다. 잠시 후 다시 시도해 주세요.', 'error')
     }
-  }, [canvas, isCoarsePointer, tapMenu])
+  }, [canvas, isCoarsePointer, tapMenu, bumpUsage])
 
   return (
     <div className="w-full h-full flex flex-col">

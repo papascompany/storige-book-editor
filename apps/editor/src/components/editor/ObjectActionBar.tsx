@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Check, Copy, Move, Trash2 } from 'lucide-react'
+import { Check, Copy, ImagePlus, Move, Trash2 } from 'lucide-react'
 import type { CopyPlugin, FrameInteractionPlugin, LockPlugin } from '@storige/canvas-core'
 import type { fabric } from 'fabric'
 import { useAppStore } from '@/stores/useAppStore'
@@ -102,10 +102,20 @@ type ProtectedFlags = {
  */
 type AdjustAction = 'enter' | 'exit' | null
 
+/**
+ * 사진틀 단일 선택 시 「사진 넣기」(빈 틀)·「사진 교체」(채워진 틀) 버튼.
+ * 휴대폰은 채워진 틀을 탭해도 파일 창을 바로 열지 않으므로(선택만), 교체 진입로가 여기다.
+ * 내용편집 잠금(contentEditable=false) 틀은 고객에게 숨긴다.
+ */
+type PhotoAction = 'fill' | 'replace' | null
+
+type FramePickerHost = fabric.Object & { _openFramePicker?: () => Promise<boolean>; contentEditable?: boolean }
+
 interface BarState extends BarPlacement {
   showClone: boolean
   showDelete: boolean
   adjust: AdjustAction
+  photo: PhotoAction
 }
 
 function isSystemObject(obj: fabric.Object): boolean {
@@ -130,7 +140,7 @@ export default function ObjectActionBar() {
 
   // 바 추정 치수 — clamp 계산용 (버튼 2개 + 패딩). coarse 는 44px+ 터치 타깃.
   const buttonSizePx = isCoarse ? 44 : 32
-  const estBarWidth = buttonSizePx * 2 + 4 /* gap */ + 8 /* padding */ + 88 /* 사진 맞춤 */
+  const estBarWidth = buttonSizePx * 2 + 4 /* gap */ + 8 /* padding */ + 88 /* 사진 맞춤 */ + 88 /* 사진 넣기·교체 */
   const estBarHeight = buttonSizePx + 8
 
   const computeState = useCallback((): BarState | null => {
@@ -145,6 +155,15 @@ export default function ObjectActionBar() {
     if (framePlugin && typeof framePlugin.isAdjusting === 'function') {
       if (framePlugin.isAdjusting()) adjust = 'exit'
       else if (selection.length === 1 && framePlugin.canAdjust(selection[0])) adjust = 'enter'
+    }
+
+    // ── 사진 넣기·교체 ──
+    let photo: PhotoAction = null
+    if (adjust !== 'exit' && selection.length === 1) {
+      const target = selection[0] as FramePickerHost
+      const pickable = typeof target._openFramePicker === 'function'
+      const contentLocked = target.contentEditable === false && !editMode
+      if (pickable && !contentLocked) photo = adjust === 'enter' ? 'replace' : 'fill'
     }
 
     // ── 게이팅 (잠금 4단계 규약) ──
@@ -175,7 +194,7 @@ export default function ObjectActionBar() {
       showClone = false
       showDelete = false
     }
-    if (!showClone && !showDelete && !adjust) return null
+    if (!showClone && !showDelete && !adjust && !photo) return null
 
     // ── 위치: 선택(단일/ActiveSelection) 경계 상단 중앙 → 컨테이너 좌표로 변환 + clamp ──
     const active = canvas.getActiveObject?.() ?? selection[0]
@@ -202,7 +221,7 @@ export default function ObjectActionBar() {
     const rawY = offsetY + rect.top - BAR_GAP_PX
     const { x, y } = clampBarPosition(rawX, rawY, containerW, containerH, estBarWidth, estBarHeight)
 
-    return { x: Math.round(x), y: Math.round(y), showClone, showDelete, adjust }
+    return { x: Math.round(x), y: Math.round(y), showClone, showDelete, adjust, photo }
   }, [canvas, editMode, getPlugin, estBarWidth, estBarHeight])
 
   useEffect(() => {
@@ -230,7 +249,8 @@ export default function ObjectActionBar() {
           prev.y === next.y &&
           prev.showClone === next.showClone &&
           prev.showDelete === next.showDelete &&
-          prev.adjust === next.adjust
+          prev.adjust === next.adjust &&
+          prev.photo === next.photo
         ) {
           return prev
         }
@@ -281,6 +301,12 @@ export default function ObjectActionBar() {
     // 진입·종료가 선택을 바꾸면 selection·after:render 구독이 바를 다시 계산한다
   }, [getPlugin, canvas])
 
+  // 파일 창은 이 클릭 처리 안에서 바로 연다(iOS 사파리 사용자 동작 규칙)
+  const handlePhoto = useCallback(() => {
+    const target = canvas?.getActiveObject?.() as FramePickerHost | null | undefined
+    void target?._openFramePicker?.()
+  }, [canvas])
+
   const handleDelete = useCallback(() => {
     // 기존 경로 재사용: 삭제 확인 모달 → ObjectPlugin.del() (삭제잠금·fillImage 가드 내장)
     requestDeleteSelection()
@@ -301,6 +327,17 @@ export default function ObjectActionBar() {
         className="absolute pointer-events-auto flex items-center gap-1 rounded-lg bg-editor-panel border border-editor-border shadow-md p-1"
         style={{ left: bar.x, top: bar.y, transform: 'translate(-50%, -100%)' }}
       >
+        {bar.photo && (
+          <button
+            type="button"
+            aria-label={bar.photo === 'fill' ? '사진 넣기' : '사진 교체'}
+            onClick={handlePhoto}
+            className={`${buttonClass} gap-1 !w-auto px-2 text-xs font-medium`}
+          >
+            <ImagePlus className={isCoarse ? 'h-5 w-5' : 'h-4 w-4'} />
+            <span>{bar.photo === 'fill' ? '사진 넣기' : '사진 교체'}</span>
+          </button>
+        )}
         {bar.adjust === 'enter' && (
           <button
             type="button"

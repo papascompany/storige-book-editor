@@ -25,6 +25,8 @@ class WorkspacePlugin extends PluginBase {
 
   element: HTMLElement | undefined
   workspace: undefined | null | fabric.Object
+  /** 마지막 자동 맞춤 배율 — isAtAutoZoom 판정용 */
+  private _lastAutoZoom: number | null = null
   zoomRatio: number = _defaultZoomRatio
 
   private cutBorder: fabric.Path | null = null
@@ -409,6 +411,7 @@ class WorkspacePlugin extends PluginBase {
 
       // 줌 적용 - wrapper 중앙을 기준으로
       this._canvas.zoomToPoint(new fabric.Point(wrapperCenterX, wrapperCenterY), adaptedScale)
+      this._lastAutoZoom = adaptedScale
 
       // 뷰포트 변환 행렬 직접 업데이트하여 중앙 정렬
       if (this._canvas.viewportTransform) {
@@ -566,6 +569,16 @@ class WorkspacePlugin extends PluginBase {
         this.createOrUpdateSafeSize()
       }
     }
+  }
+
+  /**
+   * 지금 배율이 자동 맞춤(setZoomAuto)이 정한 값 그대로인가 — 사용자가 직접 확대·축소하지 않았는가.
+   * 화면 크기가 바뀔 때(휴대폰 하단 시트 열고 닫기·회전) 이 값이 true 면 다시 맞춘다.
+   * 그렇지 않으면 시트를 닫아 화면이 커져도 시트가 열렸을 때의 작은 배율이 남는다.
+   */
+  isAtAutoZoom(): boolean {
+    if (this._lastAutoZoom == null || !this._canvas) return false
+    return Math.abs(this._canvas.getZoom() - this._lastAutoZoom) < 1e-6
   }
 
   getScale() {

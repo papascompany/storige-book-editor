@@ -389,3 +389,34 @@ describe('ObjectActionBar — 사진틀 「사진 맞춤」', () => {
     expect(fp.exitAdjust).toHaveBeenCalled()
   })
 })
+
+// -- ⑥ 사진 넣기·교체 — 휴대폰은 채워진 틀 탭이 선택만 하므로 교체 진입로 ------------------------
+
+describe('ObjectActionBar — 사진틀 「사진 넣기」·「사진 교체」', () => {
+  it('빈 틀 단일 선택 → 사진 넣기, 누르면 그 틀의 파일 선택을 연다', () => {
+    const open = vi.fn(async () => true)
+    const frame = makeObj({ id: 'frame-1', _openFramePicker: open } as Partial<FakeObj>)
+    fakeFramePlugin = { canAdjust: () => false, isAdjusting: () => false, enterAdjust: vi.fn(), exitAdjust: vi.fn() }
+    wire([frame])
+    render(<ObjectActionBar />)
+    fireEvent.click(screen.getByLabelText('사진 넣기'))
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(screen.queryByLabelText('사진 교체')).toBeNull()
+  })
+
+  it('채워진 틀 → 사진 교체·사진 맞춤 함께 노출, 내용잠금 틀은 고객에게 숨김', () => {
+    const frame = makeObj({ id: 'frame-1', _openFramePicker: vi.fn(async () => true) } as Partial<FakeObj>)
+    fakeFramePlugin = { canAdjust: () => true, isAdjusting: () => false, enterAdjust: vi.fn(), exitAdjust: vi.fn() }
+    wire([frame])
+    const { unmount } = render(<ObjectActionBar />)
+    expect(screen.getByLabelText('사진 교체')).toBeTruthy()
+    expect(screen.getByLabelText('사진 맞춤')).toBeTruthy()
+    unmount()
+
+    const locked = makeObj({ id: 'frame-2', contentEditable: false, _openFramePicker: vi.fn(async () => true) } as Partial<FakeObj>)
+    fakeFramePlugin = { canAdjust: () => false, isAdjusting: () => false, enterAdjust: vi.fn(), exitAdjust: vi.fn() }
+    wire([locked])
+    render(<ObjectActionBar />)
+    expect(screen.queryByLabelText('사진 넣기')).toBeNull()
+  })
+})

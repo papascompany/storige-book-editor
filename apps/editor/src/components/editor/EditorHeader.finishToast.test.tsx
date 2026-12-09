@@ -130,4 +130,16 @@ describe('EditorHeader 편집완료 안내 토스트', () => {
       finishPreviewMock.proceed = true
     }
   })
+  it('H8 완료(회원)면 끝 화면을 띄우고 「계속 편집하기」로 닫는다', async () => {
+    await clickFinish(async () => 'completed')
+    const dialog = screen.getByRole('dialog', { name: '편집 완료' })
+    expect(dialog.textContent).toContain('이 창은 닫아도 됩니다')
+    fireEvent.click(screen.getByRole('button', { name: '계속 편집하기' }))
+    expect(screen.queryByRole('dialog', { name: '편집 완료' })).toBeNull()
+  })
+
+  it('H9 비회원·작업 정보 없음이면 끝 화면 없이 토스트만', async () => {
+    await clickFinish(async () => 'needsAuth')
+    expect(screen.queryByRole('dialog', { name: '편집 완료' })).toBeNull()
+  })
 })

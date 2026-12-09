@@ -54,6 +54,7 @@ import { getPageStepBlockMessage } from '@/utils/pageStepGuard'
 import { getPhotoPrintCompleteBlockMessage } from '@/utils/photoPrintCompleteGuard'
 import RequiredEditConfirmModal from './RequiredEditConfirmModal'
 import { FinishPreviewModal } from './FinishPreviewModal'
+import FinishDoneModal from './FinishDoneModal'
 import { confirmFinishPreview } from '@/utils/finishPreview'
 import { describeError } from '@/utils/safeErrorLog'
 import { saveFailureMessage } from '@/utils/embedFailurePolicy'
@@ -421,6 +422,9 @@ export default function EditorHeader({
   }, [ready, canvas, previewMode, getPlugin, currentSettings.colorMode, setLoading, onSaveWork])
 
   // 편집완료 (고객용)
+  const [doneOpen, setDoneOpen] = useState(false)
+  const closeDone = useCallback(() => setDoneOpen(false), [])
+
   const handleFinish = useCallback(async () => {
     if (!ready || !canvas) return
 
@@ -465,8 +469,11 @@ export default function EditorHeader({
 
       // onFinish 콜백이 있으면 (호스트 연동 모드) 해당 콜백 호출
       if (onFinish) {
-        const toast = finishToastFor(await onFinish())
+        const outcome = await onFinish()
+        const toast = finishToastFor(outcome)
         showToast(toast.message, toast.type)
+        // 실제 완료(회원)면 끝 화면으로 다음 할 일을 알려 준다 — 비회원(needsAuth)·작업 정보 없음(skipped)은 토스트 안내만.
+        if (outcome !== 'needsAuth' && outcome !== 'skipped' && !currentSettings.editMode) setDoneOpen(true)
       } else {
         showToast('독립 실행 모드 — 편집완료 콜백 없음', 'info')
       }
@@ -478,7 +485,7 @@ export default function EditorHeader({
       setFinishing(false)
       setLoading(false)
     }
-  }, [ready, canvas, previewMode, getPlugin, currentSettings.colorMode, setLoading, onFinish])
+  }, [ready, canvas, previewMode, getPlugin, currentSettings.colorMode, currentSettings.editMode, setLoading, onFinish])
 
   /**
    * CMS에 메시지 전송 (iframe 통신)
@@ -1216,6 +1223,7 @@ export default function EditorHeader({
       {/* 필수 편집 요소 미편집 경고 모달 (편집완료 게이트 — embed·legacy 공통 마운트) */}
       <RequiredEditConfirmModal />
       <FinishPreviewModal />
+      <FinishDoneModal open={doneOpen} onClose={closeDone} />
 
       {/* 커맨드 팔레트 (Cmd+K) — admin "템플릿셋 수정" 모드는 confirm 거친 저장 경로 사용 */}
       <CommandPaletteModal

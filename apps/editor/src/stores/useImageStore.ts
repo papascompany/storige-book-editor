@@ -30,6 +30,9 @@ import { isPhotoPrintProfile } from '@/utils/productProfile'
 import { checkPhotoPrintUploadLimit } from '@/utils/photoPrintUpload'
 import { applyPhotoPrintForCanvas, resolvePhotoItemIndexForCanvas } from '@/utils/photoPrintRehydrate'
 import { usePhotoPrintStore } from '@/stores/usePhotoPrintStore'
+import { eventClientPoint, isTouchLikeEvent, TAP_MOVE_TOLERANCE_PX } from '@/utils/touchTap'
+import { findPhotoTargetFrame, isRasterPhotoFile } from '@/utils/photoTargetFrame'
+import { bindEmptyFrameChecker } from '@/utils/emptyFrameChecker'
 
 // Feature flag for image processing (OpenCV) features
 const ENABLE_IMAGE_PROCESSING = import.meta.env.VITE_ENABLE_IMAGE_PROCESSING !== 'false'
@@ -796,6 +799,16 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
         file = prepared
       }
 
+      // 사진 패널 업로드(래스터): 선택된 사진틀(선택이 없으면 현재 페이지의 첫 빈 틀)에 채운다.
+      // 틀을 무시한 페이지 크기 자유 사진은 틀과 따로 움직이고 사진 맞춤·이동 잠금·원래 배치로가 적용되지 않는다.
+      if (type === SelectionType.image && isRasterPhotoFile(file)) {
+        const targetFrame = findPhotoTargetFrame(canvas)
+        if (targetFrame) {
+          const filled = await targetFrame._fillFrameWithFiles?.([file])
+          return filled ? (targetFrame as FabricObject) : undefined
+        }
+      }
+
       let item: FabricObject | undefined
 
       // 파일 타입 체크
@@ -1184,7 +1197,12 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
     const isFilled = () =>
       canvas
         .getObjects()
-        .some((obj: FabricObject) => obj.frameRef === frame.id && obj.extensionType !== 'overlay')
+        .some(
+          (obj: FabricObject) =>
+            (obj.frameRef === frame.id && obj.extensionType !== 'overlay') ||
+            // 저장 뒤 다시 불러온 사진은 frameRef 없이 parentLayerId 로만 이어질 수 있다
+            (obj.extensionType === 'fillImage' && obj.parentLayerId === frame.id)
+        )
 
     // 이 프레임에 채워진 사진(fillImage) 찾기 — frameRef/parentLayerId 규약(FrameInteractionPlugin·
     // ObjectPlugin.del 과 동일). 드롭 오버라이드 스왑·빈틀삭제 가드에서 공유.
@@ -1216,6 +1234,8 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
     }
 
     frame.set({ hoverCursor: 'pointer', moveCursor: 'pointer' })
+    // 빈 틀은 편집 화면에서만 체크무늬로(인쇄·썸네일 무변경)
+    bindEmptyFrameChecker(canvas as never, frame as never, () => !isFilled())
 
     // 내용편집 잠금 — contentEditable===false 프레임은 고객(비-editMode)의
     // 채우기/교체 진입 차단. 관리자(editMode)는 자유 편집(다른 잠금 축과 동일 규약).
@@ -1280,19 +1300,16 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
 
     frame.on('mouseout', removeOverlay)
 
-    frame.on('mousedown', async () => {
-      // 내용편집 잠금 프레임은 채우기/스왑 진입 차단(비-editMode).
-      if (isContentLocked()) return
-      // 클릭(파일선택 진입)·더블클릭(adjust 진입) 시 오버레이 즉시 제거 —
-      // adjust 진입 후엔 frame.evented=false 라 mouseout 이 오지 않아 잔존할 수 있다.
-      removeOverlay()
-      // 드롭 오버라이드 스왑(포토북 고유): 이미 채워진 틀에 새 사진을 떨어뜨리면
-      // early-return 으로 차단하지 않고 기존 사진을 교체한다. 새 파일을 먼저 받은 뒤
-      // (취소 시 기존 사진 보존) 기존 fillImage 를 제거하고 동일한 fillImageIntoFrame
-      // 경로로 다시 채워 마스킹(inverted clipPath)·frameRef/parentLayerId·z-order 보정을
-      // 그대로 재사용한다(중복 구현 없음).
-      const selectedFiles = await selectFiles({ accept: 'image/*', multiple: false })
-      if (!selectedFiles || selectedFiles.length === 0) return
+    // 고른 파일로 이 틀을 채운다(이미 채워져 있으면 교체). 틀 탭·객체 버튼 줄 「사진 넣기/교체」·
+    // 사진 패널 업로드가 모두 이 경로를 쓴다.
+    // 드롭 오버라이드 스왑(포토북 고유): 이미 채워진 틀에 새 사진을 떨어뜨리면
+    // early-return 으로 차단하지 않고 기존 사진을 교체한다. 새 파일을 먼저 받은 뒤
+    // (취소 시 기존 사진 보존) 기존 fillImage 를 제거하고 동일한 fillImageIntoFrame
+    // 경로로 다시 채워 마스킹(inverted clipPath)·frameRef/parentLayerId·z-order 보정을
+    // 그대로 재사용한다(중복 구현 없음).
+    const fillWithFiles = async (selectedFiles: ReadonlyArray<File> | FileList): Promise<boolean> => {
+      if (isContentLocked()) return false
+      if (!selectedFiles || selectedFiles.length === 0) return false
       let selectedFile = selectedFiles[0]
       // 사진인화: 프로파일 업로드 한도(maxPhotos/maxMb) — 프로파일 NULL 세트는 no-op.
       // 교체(이미 채워진 틀)는 사진 수가 늘지 않으므로 수량 한도에서 1장 빼고 판정한다.
@@ -1300,11 +1317,11 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
       if (photoPrint) {
         const replacing = !!findFilledImage()
         const count = currentPhotoCountForLimit(get().uploaded, get().uploadedPhotoMeta) - (replacing ? 1 : 0)
-        if (!checkPhotoPrintUploadLimit(selectedFiles, count)) return
+        if (!checkPhotoPrintUploadLimit(selectedFiles, count)) return false
       }
       {
         const prepared = await prepareMobileUploadFile(selectedFile)
-        if (!prepared) return
+        if (!prepared) return false
         selectedFile = prepared
       }
 
@@ -1313,11 +1330,16 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
       const fabricImage = source?.image
       if (!fabricImage) {
         console.log('no image selected')
-        return
+        return false
       }
       // 사진인화: 촬영일(EXIF DateTimeOriginal)을 원본 File 에서 읽어 채움 시 extension.takenAt 으로 기록(사진인화 세트만)
       if (photoPrint) writeFillTakenAt(fabricImage as Record<string, unknown>, source.takenAt)
+      return fillWithImage(fabricImage)
+    }
 
+    // 이미 불러온 사진(fabric 이미지)으로 이 틀을 채운다 — 사진 패널의 업로드 목록에서 고른 사진도 이 경로.
+    const fillWithImage = async (fabricImage: FabricObject): Promise<boolean> => {
+      if (isContentLocked()) return false
       // 새 이미지 로드 성공 후에만 기존 사진을 치운다(로드 실패 시 기존 채움 유지).
       const existing = findFilledImage()
       if (existing) removeFilledImage(existing)
@@ -1326,11 +1348,52 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
       const fore = await get().fillImageIntoFrame(canvas, fabricImage, frame, imagePlugin)
       canvas.add(fore)
       // 프레임=선택단위: 채우기 후엔 사진이 아니라 프레임을 선택한다(사진은 비evented).
-      // 사진 위치 조정은 프레임 더블클릭(FrameInteractionPlugin adjust 모드)으로.
+      // 사진 위치 조정은 「사진 맞춤」 버튼·프레임 더블클릭(FrameInteractionPlugin adjust 모드)으로.
       canvas.setActiveObject(frame)
       canvas.requestRenderAll()
       // 사진인화: 채움/교체 뒤 항목 옵션 재적용(date-overlay·흑백이 새 사진 기준으로 갱신). 프로파일 NULL 이면 즉시 0.
-      if (photoPrint) void applyPhotoPrintForCanvas(canvas)
+      if (isPhotoPrintSession()) void applyPhotoPrintForCanvas(canvas)
+      return true
+    }
+
+    // 파일 선택창을 열고 채운다. 반드시 사용자 동작(클릭·touchend) 처리 안에서 불러야 한다
+    // — iOS 사파리는 그 밖에서 연 파일 창을 막는다.
+    const openFramePicker = async (): Promise<boolean> => {
+      // 내용편집 잠금 프레임은 채우기/스왑 진입 차단(비-editMode).
+      if (isContentLocked()) return false
+      // 클릭(파일선택 진입)·더블클릭(adjust 진입) 시 오버레이 즉시 제거 —
+      // adjust 진입 후엔 frame.evented=false 라 mouseout 이 오지 않아 잔존할 수 있다.
+      removeOverlay()
+      const selectedFiles = await selectFiles({ accept: 'image/*', multiple: false })
+      if (!selectedFiles || selectedFiles.length === 0) return false
+      return fillWithFiles(selectedFiles)
+    }
+    frame._openFramePicker = openFramePicker
+    frame._fillFrameWithFiles = fillWithFiles
+    frame._fillFrameWithImage = fillWithImage
+
+    // 터치: 손가락이 닿는 순간(touchstart → mousedown)에는 iOS 사파리가 파일 창을 열어 주지 않는다.
+    // 손을 뗄 때(touchend → mouseup) 끌지 않았으면 연다. 채워진 틀은 선택만 하고,
+    // 교체·사진 맞춤은 객체 버튼 줄에서 고른다(탭할 때마다 창이 떠 버튼 줄을 가리지 않게).
+    let touchStart: { x: number; y: number } | null = null
+    frame.on('mousedown', (opt?: { e?: Event }) => {
+      const ev = opt?.e
+      if (isTouchLikeEvent(ev)) {
+        touchStart = eventClientPoint(ev)
+        removeOverlay()
+        return
+      }
+      void openFramePicker()
+    })
+    frame.on('mouseup', (opt?: { e?: Event }) => {
+      const start = touchStart
+      touchStart = null
+      const ev = opt?.e
+      if (!start || !isTouchLikeEvent(ev)) return
+      const end = eventClientPoint(ev)
+      if (!end || Math.hypot(end.x - start.x, end.y - start.y) > TAP_MOVE_TOLERANCE_PX) return
+      if (isFilled()) return
+      void openFramePicker()
     })
   },
 

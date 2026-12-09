@@ -49,11 +49,17 @@ export function FinishPreviewModal() {
               <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-editor-accent" aria-label="준비 중" />
             </div>
           ) : (
-            <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            // 첫 쪽(표지)은 첫 줄에 단독으로, 다음 줄부터 두 쪽씩 나란히(캘린더 월별 상단·하단, 책 펼침면).
+            // 데스크톱은 한 줄에 두 쌍(4칸) — 쌍이 줄을 넘어 갈라지지 않게 열 수를 짝수로 둔다.
+            <ul className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-4">
               {pages.map((p, i) => (
-                <li key={i} className="flex flex-col items-center gap-1">
+                <li
+                  key={i}
+                  className={`flex flex-col items-center gap-1 ${i === 0 && pages.length > 1 ? 'col-span-2 sm:col-span-4' : ''}`}
+                  data-testid={i === 0 && pages.length > 1 ? 'finish-preview-cover' : undefined}
+                >
                   <div
-                    className="w-full bg-white shadow-sm border border-gray-200 flex items-center justify-center overflow-hidden"
+                    className={`${i === 0 && pages.length > 1 ? 'w-1/2 sm:w-1/4' : 'w-full'} bg-white shadow-sm border border-gray-200 flex items-center justify-center overflow-hidden`}
                     style={p.aspect ? { aspectRatio: String(p.aspect) } : { aspectRatio: '1' }}
                   >
                     {p.url ? (
