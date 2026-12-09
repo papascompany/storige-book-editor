@@ -9,6 +9,7 @@ import { usePhotoPrintStore, type PhotoItemOptionPatch } from '@/stores/usePhoto
 import { applyPhotoPrintItem, resolvePhotoItemIndexForCanvas } from '@/utils/photoPrintRehydrate'
 import { applyAllPhotoPrint } from '@/utils/photoPrintRehydrateAll'
 import { photoPrintCopiesTotal, photoPrintReducibleCopies, totalCopiesFixHint } from '@/utils/photoPrintCompleteGuard'
+import { saveNowRegistry } from '@/utils/saveNowRegistry'
 
 /**
  * PhotoPrintPanel — 좌측 메뉴 `PHOTO_PRINT`(사진인화) 패널 (CalendarPanel 과 같은 구조)
@@ -116,6 +117,8 @@ function ApplyAllSection({ items, currentItemIndex }: { items: PhotoItem[]; curr
     if (!source) return
     usePhotoPrintStore.getState().applyAll(pickSharedOptions(source))
     useSaveStore.getState().markDirty()
+    // 매수처럼 캔버스가 바뀌지 않는 옵션은 캔버스 이벤트로 자동저장이 걸리지 않는다 — 직접 예약(2026-12-09)
+    saveNowRegistry.schedule()
     setBusy(true)
     try {
       await applyAllPhotoPrint()
@@ -150,6 +153,8 @@ function ItemListSection({ profile, items, currentItemIndex }: ItemListSectionPr
   const update = async (index: number, patch: PhotoItemOptionPatch) => {
     usePhotoPrintStore.getState().setItemOption(index, patch)
     useSaveStore.getState().markDirty()
+    // 매수만 바꾸면 캔버스 이벤트가 없어 자동저장이 걸리지 않던 문제(2026-12-09 운영 시험) — 직접 예약
+    saveNowRegistry.schedule()
     await applyPhotoPrintItem(index)
   }
 

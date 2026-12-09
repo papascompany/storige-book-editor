@@ -8,6 +8,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react'
 import type { ProductProfile } from '@storige/types'
+import { saveNowRegistry } from '@/utils/saveNowRegistry'
 
 const applyPhotoPrintItem = vi.fn(async () => 1)
 const applyAllPhotoPrint = vi.fn(async () => 2)
@@ -142,6 +143,18 @@ describe('PhotoPrintPanel', () => {
     expect((screen.getByLabelText('사진 1 매수 감소') as HTMLButtonElement).disabled).toBe(false)
     expect(applyPhotoPrintItem).toHaveBeenCalledTimes(2)
     expect(useSaveStore.getState().isDirty).toBe(true)
+  })
+
+  it('매수만 바꿔도 자동저장을 예약한다(캔버스 이벤트 없음 — 2026-12-09 운영 시험)', async () => {
+    const scheduled = vi.fn()
+    const unregister = saveNowRegistry.registerScheduled(scheduled)
+    try {
+      wire(profile(FULL_OPTIONS), 2)
+      await act(async () => { fireEvent.click(screen.getByLabelText('사진 1 매수 증가')) })
+      expect(scheduled).toHaveBeenCalledTimes(1)
+    } finally {
+      unregister()
+    }
   })
 
   it('전체 적용: 현재 항목(캔버스 2 → 사진 2)의 공유 옵션을 전부에 복사(copies 제외) + applyAllPhotoPrint', async () => {

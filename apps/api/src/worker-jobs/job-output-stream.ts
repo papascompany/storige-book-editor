@@ -7,7 +7,23 @@ import { resolveStoragePath } from '../common/helpers/storage-path.helper';
 import type { WorkerJob } from './entities/worker-job.entity';
 
 /**
- * 워커 잡 결과 파일(PDF) 스트리밍 — GET /worker-jobs/:id/output 본문에서 추출(2026-09-29).
+ * 결과 파일 확장자 → Content-Type(2026-12-09). 사진인화 인화형 잡(photo-jpeg)의 결과는 JPEG 다.
+ * 목록에 없는 확장자는 종전대로 application/pdf(PDF 결과의 응답 헤더는 바뀌지 않는다).
+ */
+const OUTPUT_CONTENT_TYPES: Readonly<Record<string, string>> = {
+  '.pdf': 'application/pdf',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.zip': 'application/zip',
+};
+
+export function outputContentType(filename: string): string {
+  return OUTPUT_CONTENT_TYPES[path.extname(filename).toLowerCase()] ?? 'application/pdf';
+}
+
+/**
+ * 워커 잡 결과 파일(PDF·사진인화 JPEG) 스트리밍 — GET /worker-jobs/:id/output 본문에서 추출(2026-09-29).
  * GET /admin/edit-data/jobs/:jobId/output 도 같은 헬퍼를 쓴다. 잡 조회·범위 판정은 호출부 책임.
  *
  * 오류 코드(종전과 동일): JOB_NOT_COMPLETED(400) · OUTPUT_NOT_FOUND(404) · INVALID_PATH(400) ·
@@ -63,7 +79,7 @@ export function streamJobOutput(
   const filename = path.basename(resolvedPath);
   const stat = fs.statSync(resolvedPath);
 
-  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Type', outputContentType(filename));
   res.setHeader(
     'Content-Disposition',
     `attachment; filename="${encodeURIComponent(filename)}"`,

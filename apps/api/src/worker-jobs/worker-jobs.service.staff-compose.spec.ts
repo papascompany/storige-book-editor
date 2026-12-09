@@ -14,7 +14,7 @@ import type { Response } from 'express';
 import { WorkerJobStatus, WorkerJobType } from '@storige/types';
 import { WorkerJobsService, isStaffSilentJob } from './worker-jobs.service';
 import { WorkerJobsController } from './worker-jobs.controller';
-import { streamJobOutput } from './job-output-stream';
+import { streamJobOutput, outputContentType } from './job-output-stream';
 import { WorkerStatus } from '../edit-sessions/entities/edit-session.entity';
 
 const SITE = 'site-A';
@@ -403,6 +403,7 @@ describe('streamJobOutput — GET /worker-jobs/:id/output 동작 동일(헬퍼 �
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'staff-out-'));
     fs.mkdirSync(path.join(tmp, 'outputs'), { recursive: true });
     fs.writeFileSync(path.join(tmp, 'outputs', 'x.pdf'), '%PDF-1.4 test');
+    fs.writeFileSync(path.join(tmp, 'outputs', 'p1.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe1]));
     process.env.STORAGE_PATH = tmp;
   });
   afterAll(() => {
@@ -444,6 +445,22 @@ describe('streamJobOutput — GET /worker-jobs/:id/output 동작 동일(헬퍼 �
     expect(res.headers['Content-Type']).toBe('application/pdf');
     expect(res.headers['Content-Disposition']).toBe('attachment; filename="x.pdf"');
     expect(res.headers['Content-Length']).toBe(fs.statSync(path.join(tmp, 'outputs', 'x.pdf')).size);
+  });
+
+  it('사진인화 JPEG 결과 → image/jpeg(2026-12-09), 모르는 확장자는 종전대로 application/pdf', async () => {
+    const res = new FakeRes();
+    const done = new Promise<void>((r) => res.once('finish', () => r()));
+    streamJobOutput(
+      { status: WorkerJobStatus.COMPLETED, result: { outputFileUrl: '/storage/outputs/p1.jpg' } } as never,
+      res as unknown as Response,
+      logger,
+    );
+    await done;
+    expect(res.headers['Content-Type']).toBe('image/jpeg');
+    expect(res.headers['Content-Disposition']).toBe('attachment; filename="p1.jpg"');
+    expect(outputContentType('a.JPEG')).toBe('image/jpeg');
+    expect(outputContentType('a.zip')).toBe('application/zip');
+    expect(outputContentType('noext')).toBe('application/pdf');
   });
 
   it('컨트롤러 downloadOutput 은 잡 조회(사이트 범위) 후 헬퍼에 위임 — 오류 코드 동일', async () => {

@@ -967,6 +967,8 @@ function EmbeddedEditor({
   })
   // 캘린더 디자인(스킨) 적용 직전 저장용 — 훅 바깥 경로(calendarSkinApply)가 같은 saveNow 를 쓰게 등록, 언마운트 시 해제
   useEffect(() => saveNowRegistry.register(saveNow), [saveNow])
+  // 캔버스 변경 없이 바뀌는 사용자 편집(사진인화 매수 등)이 자동저장을 예약하게 등록 — 언마운트 시 해제
+  useEffect(() => saveNowRegistry.registerScheduled(() => triggerSave()), [triggerSave])
 
   // getState(editor.state)·IIFE getState 의 쪽수·현재 화면 순번.
   // 초기화 완료(isInitializedRef) 뒤에만 계산한다 — 초기화 중(캔버스 일부만 생성)·변경 이력 복원 중·언마운트 뒤는 null.
