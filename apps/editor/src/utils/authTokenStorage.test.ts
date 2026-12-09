@@ -10,6 +10,8 @@ import {
   getEmbedRefreshToken,
   setEmbedRefreshToken,
   removeEmbedRefreshToken,
+  resetAuthTokenMemoryForTests,
+  isAuthStoreWritable,
 } from './authTokenStorage'
 
 function memoryStorage(): Storage {
@@ -41,6 +43,7 @@ describe('authTokenStorage (관리자 편집 탭 저장소 선택)', () => {
     session = memoryStorage()
     vi.stubGlobal('localStorage', local)
     vi.stubGlobal('sessionStorage', session)
+    resetAuthTokenMemoryForTests()
   })
 
   afterEach(() => {
@@ -164,5 +167,53 @@ describe('authTokenStorage (관리자 편집 탭 저장소 선택)', () => {
     expect(() => removeAuthToken()).not.toThrow()
     expect(getAuthToken()).toBeNull()
     expect(getEmbedRefreshToken()).toBeNull()
+  })
+
+  describe('탭 메모리 사본(2026-12-09 — iOS 첫 로드 자동저장 401)', () => {
+    it('저장소 쓰기가 막혀도(setItem 예외) 이 탭에서는 토큰을 읽는다', () => {
+      local.setItem = () => {
+        throw new Error('SecurityError')
+      }
+      setAuthToken('acc-mem')
+      setEmbedRefreshToken('ref-mem')
+      expect(getAuthToken()).toBe('acc-mem')
+      expect(getEmbedRefreshToken()).toBe('ref-mem')
+      expect(isAuthStoreWritable()).toBe(false)
+    })
+
+    it('다른 탭이 공유 키를 지워도 이 탭의 토큰은 남는다', () => {
+      setAuthToken('acc-1')
+      setEmbedRefreshToken('ref-1')
+      local.removeItem('auth_token') // 다른 탭의 401 처리
+      local.removeItem('auth_refresh_token')
+      expect(getAuthToken()).toBe('acc-1')
+      expect(getEmbedRefreshToken()).toBe('ref-1')
+    })
+
+    it('저장소에 값이 있으면 그 값을 쓴다(다른 탭의 갱신 공유 — 종전 동작)', () => {
+      setAuthToken('acc-1')
+      local.setItem('auth_token', 'acc-refreshed')
+      expect(getAuthToken()).toBe('acc-refreshed')
+    })
+
+    it('이 탭에서 지우면 메모리 사본도 지운다', () => {
+      setAuthToken('acc-1')
+      removeAuthToken()
+      expect(getAuthToken()).toBeNull()
+    })
+
+    it('관리자 편집 탭과 일반 임베드는 사본을 따로 둔다', () => {
+      setAuthToken('partner-acc')
+      local.removeItem('auth_token')
+      setAdminEditTab(true)
+      expect(getAuthToken()).toBeNull()
+      setAuthToken('staff-acc')
+      setAdminEditTab(false)
+      expect(getAuthToken()).toBe('partner-acc')
+    })
+
+    it('정상 저장소에서는 쓰기 가능으로 판정한다', () => {
+      expect(isAuthStoreWritable()).toBe(true)
+    })
   })
 })

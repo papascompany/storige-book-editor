@@ -15,6 +15,7 @@ import { trackRequiredEdits } from '@/utils/requiredEditGate'
 import { isAutosaveSuspended, deferUntilAutosaveResumed } from '@/utils/autosaveSuspend'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { Sentry } from '@/lib/sentry'
+import { isUnauthorizedError } from '@/api/client'
 import { describeError } from '@/utils/safeErrorLog'
 import { SESSION_LOCKED_MESSAGE, isSessionLockedError } from '@/utils/embedFailurePolicy'
 import {
@@ -23,6 +24,10 @@ import {
   type RestoreSessionInfo,
   type RestoreDecision,
 } from './restoreDecision'
+
+/** 자동저장 401 안내 — 로그인(인증)이 끝나 저장하지 못했다. 변경 내용은 이 기기에 임시 보관된다. */
+export const AUTH_EXPIRED_SAVE_MESSAGE =
+  '로그인이 만료되어 저장하지 못했습니다. 편집기를 닫고 주문 화면에서 다시 열어 주세요.'
 
 // 로컬 스토리지 키
 const LOCAL_BACKUP_KEY = 'storige_embed_session_backup'
@@ -482,6 +487,9 @@ export function useEmbedAutoSave(config: AutoSaveConfig) {
         // 파트너가 주문 처리를 시작해 세션을 잠갔다 — 재시도하지 않고 안내만 남긴다.
         sessionLockedRef.current = true
         setFailed(SESSION_LOCKED_MESSAGE)
+      } else if (isUnauthorizedError(error)) {
+        // 401 은 네트워크 문제가 아니다 — 토큰 갱신까지 실패한 상태라 재시도해도 같은 결과다(2026-12-09).
+        setFailed(AUTH_EXPIRED_SAVE_MESSAGE)
       } else if (canRetry()) {
         incrementRetry()
         setFailed('저장 실패. 재시도 중...')

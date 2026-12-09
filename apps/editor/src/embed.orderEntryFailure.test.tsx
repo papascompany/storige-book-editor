@@ -120,6 +120,7 @@ import { EmbeddedEditor, type EditorInstanceMethods } from './embed'
 import { useAppStore } from './stores/useAppStore'
 import { useSaveStore } from './stores/useSaveStore'
 import { useAuthStore } from './stores/useAuthStore'
+import { resetAuthTokenMemoryForTests } from './utils/authTokenStorage'
 
 const PARENT_ORIGIN = 'https://host.example'
 const ORDER_SEQNO = 1234567890123
@@ -234,6 +235,8 @@ describe('EmbeddedEditor — orderSeqno 진입 실패 처리', () => {
     api.getTemplateSetWithTemplates.mockResolvedValue({ id: 'ts-test', name: 'TS', width: 210, height: 297 })
     contents.loadTemplateSetEditor.mockReset().mockResolvedValue(undefined)
     seat.ensure.mockReset().mockResolvedValue(undefined)
+    // 탭 메모리 토큰 사본(authTokenStorage)도 테스트마다 비운다 — 저장소만 지우는 테스트(L2)의 격리.
+    resetAuthTokenMemoryForTests()
     localStorage.setItem('auth_token', 'test-token')
     resetEditorStores()
   })

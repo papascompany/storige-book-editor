@@ -53,7 +53,7 @@ vi.mock('@/lib/sentry', () => ({
   initSentry: () => false,
 }))
 
-import { useEmbedAutoSave } from './useEmbedAutoSave'
+import { useEmbedAutoSave, AUTH_EXPIRED_SAVE_MESSAGE } from './useEmbedAutoSave'
 import { useSaveStore } from '@/stores/useSaveStore'
 import { __resetAutosaveSuspendForTest, runWithAutosaveSuspended } from '@/utils/autosaveSuspend'
 
@@ -293,6 +293,20 @@ describe('useEmbedAutoSave — 서버 저장 실패 로그', () => {
     expect(logged).not.toContain('canvasData')
     expect(logged).not.toContain('Bearer')
     expect(logged).not.toContain(JWT)
+  })
+
+  it('401 이면 「네트워크」 문구 대신 로그인 만료 안내를 남기고 재시도하지 않는다(2026-12-09)', async () => {
+    const err = saveRequestError()
+    err.response = { ...(err.response as NonNullable<AxiosError['response']>), status: 401, data: { message: 'Unauthorized' } }
+    updateMock.mockRejectedValue(err)
+    const { result } = renderGuardHook(null)
+    await act(async () => {
+      await result.current.saveNow()
+    })
+    const state = useSaveStore.getState()
+    expect(state.error).toBe(AUTH_EXPIRED_SAVE_MESSAGE)
+    expect(state.error).not.toContain('네트워크')
+    expect(state.retryCount).toBe(0)
   })
 })
 

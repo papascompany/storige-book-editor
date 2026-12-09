@@ -7,6 +7,13 @@ import {
   removeEmbedRefreshToken,
 } from '@/utils/authTokenStorage';
 import { describeError } from '@/utils/safeErrorLog';
+import { isAuthStoreWritable } from '@/utils/authTokenStorage';
+import { Sentry } from '@/lib/sentry';
+
+/** 응답 상태가 401 인 요청 오류인가(자동저장 안내 문구 분기용). */
+export function isUnauthorizedError(err: unknown): boolean {
+  return axios.isAxiosError(err) && err.response?.status === 401;
+}
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000/api';
 
@@ -280,6 +287,24 @@ class ApiClient {
           const reqCfg = config as (AxiosRequestConfig & { __authRetried?: boolean }) | undefined;
           // refresh 호출 자체의 401 이거나 이미 한 번 갱신 재시도했다면 → 진짜 만료.
           const isRefreshCall = reqCfg?.url?.includes('/auth/shop-refresh-body');
+          // 진단(2026-12-09): 첫 로드 자동저장 401 원인 확인용 — 토큰 값은 싣지 않고 유무만 남긴다.
+          const hadAuthHeader = !!(reqCfg?.headers as Record<string, unknown> | undefined)?.Authorization;
+          const hadRefreshToken = !!getEmbedRefreshToken();
+          if (!isRefreshCall) {
+            try {
+              Sentry.captureMessage('[api-client] 401 response', {
+                level: 'warning',
+                tags: { method: String(reqCfg?.method ?? '').toUpperCase() || 'UNKNOWN' },
+                extra: {
+                  path: String(reqCfg?.url ?? '').split('?')[0],
+                  hadAuthHeader,
+                  hadRefreshToken,
+                  authStoreWritable: isAuthStoreWritable(),
+                  retriedAfterRefresh: !!reqCfg?.__authRetried,
+                },
+              });
+            } catch { /* Sentry 미초기화 — 요청 흐름에 영향 금지 */ }
+          }
           if (reqCfg && !reqCfg.__authRetried && !isRefreshCall) {
             const newToken = await this.trySilentRefresh();
             if (newToken) {
