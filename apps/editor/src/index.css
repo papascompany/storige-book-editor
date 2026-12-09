@@ -88,6 +88,7 @@
 body {
   overflow: hidden;
   min-height: 100vh;
+  min-height: 100dvh;
   margin: 0;
   padding: 0;
   background-color: var(--color-background);
@@ -222,4 +223,14 @@ input:focus-visible {
 .hotkey {
   color: #878b90;
   float: right;
+}
+
+/*
+ * 화면 높이 = 지금 보이는 영역(2026-12-09). 100vh 는 iOS Safari·카카오톡 인앱 브라우저에서 하단 도구 막대가
+ * 숨었을 때의 최대 높이라, 막대가 보이면 편집기 아래쪽(페이지 이동·하단 패널)이 막대 뒤로 잘린다.
+ * dvh 를 모르는 브라우저는 앞 줄(100vh)을 그대로 쓴다.
+ */
+.app-viewport-height {
+  height: 100vh;
+  height: 100dvh;
 }

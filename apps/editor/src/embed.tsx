@@ -3365,12 +3365,16 @@ function EmbeddedEditor({
           </div>
 
           {/* 하단 페이지 네비 (스프레드=가로 SpreadPagePanel / 일반=가로 BookNavigation) */}
-          {navPosition === 'bottom' &&
-            (isSpreadMode ? (
-              <SpreadPagePanel orientation="horizontal" guestToken={currentSession?.guestToken ?? null} />
-            ) : (
-              <BookNavigation orientation="horizontal" />
-            ))}
+          {/* iPhone 홈 막대 영역(safe-area) 만큼 띄운다 — viewport-fit=cover 라 맨 아래 줄이 홈 막대와 겹친다 */}
+          {navPosition === 'bottom' && (
+            <div className="shrink-0 bg-editor-panel" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+              {isSpreadMode ? (
+                <SpreadPagePanel orientation="horizontal" guestToken={currentSession?.guestToken ?? null} />
+              ) : (
+                <BookNavigation orientation="horizontal" />
+              )}
+            </div>
+          )}
         </div>
       </div>
 

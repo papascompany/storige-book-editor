@@ -355,7 +355,7 @@ export default function EmbedView() {
 
   if (error) {
     return (
-      <div className="flex items-center justify-center h-screen w-screen bg-editor-bg">
+      <div className="flex items-center justify-center app-viewport-height w-screen bg-editor-bg">
         <div className="bg-white rounded-lg p-6 max-w-md text-center">
           <div className="text-red-500 text-4xl mb-4">!</div>
           <p className="text-editor-text whitespace-pre-line">{error}</p>
@@ -366,14 +366,14 @@ export default function EmbedView() {
 
   if (!config) {
     return (
-      <div className="flex items-center justify-center h-screen w-screen bg-editor-bg">
+      <div className="flex items-center justify-center app-viewport-height w-screen bg-editor-bg">
         <div className="text-editor-text">에디터를 불러오는 중...</div>
       </div>
     )
   }
 
   return (
-    <div className="h-screen w-screen">
+    <div className="app-viewport-height w-screen">
       <EmbeddedEditor {...config} instanceRef={instanceRef} />
     </div>
   )
