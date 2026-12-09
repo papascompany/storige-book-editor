@@ -332,7 +332,7 @@ export default function ObjectActionBar() {
             type="button"
             aria-label={bar.photo === 'fill' ? '사진 넣기' : '사진 교체'}
             onClick={handlePhoto}
-            className={`${buttonClass} gap-1 !w-auto px-2 text-xs font-medium`}
+            className={`${buttonClass} gap-1 !w-auto px-2 text-xs font-medium whitespace-nowrap`}
           >
             <ImagePlus className={isCoarse ? 'h-5 w-5' : 'h-4 w-4'} />
             <span>{bar.photo === 'fill' ? '사진 넣기' : '사진 교체'}</span>
@@ -344,7 +344,7 @@ export default function ObjectActionBar() {
             aria-label="사진 맞춤"
             title="틀 안 사진 위치·크기 맞추기"
             onClick={handleAdjust}
-            className={`${buttonClass} gap-1 !w-auto px-2 text-xs font-medium`}
+            className={`${buttonClass} gap-1 !w-auto px-2 text-xs font-medium whitespace-nowrap`}
           >
             <Move className={isCoarse ? 'h-5 w-5' : 'h-4 w-4'} />
             <span>사진 맞춤</span>
@@ -355,7 +355,7 @@ export default function ObjectActionBar() {
             type="button"
             aria-label="사진 맞춤 완료"
             onClick={handleAdjust}
-            className={`${buttonClass} gap-1 !w-auto px-2 text-xs font-medium text-editor-accent`}
+            className={`${buttonClass} gap-1 !w-auto px-2 text-xs font-medium whitespace-nowrap text-editor-accent`}
           >
             <Check className={isCoarse ? 'h-5 w-5' : 'h-4 w-4'} />
             <span>완료</span>
