@@ -1250,7 +1250,9 @@ export class EditSessionsService {
       try {
         const latest = await this.versionRepository.findOne({
           where: { session: { id: session.id } },
-          select: ['id', 'reason', 'canvasData'],
+          // order 컬럼(createdAt)을 select 에 둔다 — 관계 조건 + take 1 은 DISTINCT 서브쿼리가 되고, 없으면
+          // MariaDB 가 Unknown column 'distinctAlias.…_created_at' 로 실패한다(edit-sessions.versions.mariadb.spec).
+          select: ['id', 'reason', 'canvasData', 'createdAt'],
           order: { createdAt: 'DESC' },
         });
         if (latest && JSON.stringify(latest.canvasData) === prevJson) return null;
@@ -1327,7 +1329,8 @@ export class EditSessionsService {
     const currentJson = JSON.stringify(session.canvasData);
     const latest = await this.versionRepository.findOne({
       where: { session: { id: sessionId }, reason: 'staff-baseline' },
-      select: ['id', 'canvasData'],
+      // order 컬럼(createdAt)을 select 에 둔다 — 없으면 MariaDB DISTINCT 서브쿼리가 실패해 503(2026-12-09 운영 발견).
+      select: ['id', 'canvasData', 'createdAt'],
       order: { createdAt: 'DESC' },
     });
     if (latest && JSON.stringify(latest.canvasData) === currentJson) return null;
