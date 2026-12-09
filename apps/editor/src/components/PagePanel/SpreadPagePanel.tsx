@@ -10,10 +10,11 @@ import { useGuestStore } from '@/stores/useGuestStore'
 import { cn } from '@/lib/utils'
 import { showToast } from '@/stores/useToastStore'
 import { BindingType } from '@storige/types'
-import { bindingPageBounds } from '@/utils/hostPageLimits'
 
 import { computeInnerReorder } from '@/utils/innerPageReorder'
 import { PageStepWarning } from './PageStepWarning'
+import { PageDeleteBarButton, usePageDeleteRequest } from './PageDeleteConfirm'
+import { useIsOrderFixedPageCount } from '@/utils/pageDeletePolicy'
 import { persistContentPdfPageOrderAfterReorder } from '@/utils/contentPdfGuide'
 
 function isTouchEnv(): boolean {
@@ -70,15 +71,16 @@ export const SpreadPagePanel = memo(function SpreadPagePanel({
   const currentPageIndex = useEditorStore((state) => state.currentPageIndex)
   const setPage = useAppStore((state) => state.setPage)
   const addPage = useAppStore((state) => state.addPage)
-  const deletePage = useAppStore((state) => state.deletePage)
   const reorderByIndex = useAppStore((state) => state.reorderByIndex)
   const allCanvas = useAppStore((state) => state.allCanvas)
   const screenshots = useAppStore((state) => state.screenshots)
   const canAddMore = useCanAddPage()
-  const canDeletePage = useEditorStore((state) => state.canDeletePage)
   const bindingType = useEditorStore((state) => state.bindingType)
-  const hostPageLimitSides = useEditorStore((state) => state.hostPageLimitSides)
   const pageStep = useEditorStore((state) => state.pageStep)
+  // 주문 고정 세션(호스트 쪽수 단일 값 등)은 페이지 추가·삭제 UI 를 숨긴다(canAddMorePages·canDeletePage 도 false).
+  const orderFixedPageCount = useIsOrderFixedPageCount()
+  // 페이지 삭제 — 썸네일 ✕·하단 막대 「페이지 삭제」 공용(utils/deletePageAction 스프레드 경로 + 확인 모달)
+  const { requestDelete: requestPageDelete, dialog: pageDeleteDialog } = usePageDeleteRequest('spread')
   const isInnerSpread = useSettingsStore((s) => s.spreadConfig?.regionScope === 'inner')
   const hasCoverSlot = useSettingsStore((s) => s.hasCoverSlot)
   const treatAllAsInners = isInnerSpread || !hasCoverSlot
@@ -105,6 +107,7 @@ export const SpreadPagePanel = memo(function SpreadPagePanel({
   }, [setPage])
 
   const handleAddPage = useCallback(async () => {
+    if (orderFixedPageCount) return // 주문 고정 — 버튼 미렌더의 2차 방어(canAddMorePages 도 false)
     if (!canAddMore) {
       // 제본 최대페이지(예: 중철 64p) 초과 — 안내
       showToast(
@@ -129,47 +132,13 @@ export const SpreadPagePanel = memo(function SpreadPagePanel({
     } catch (error) {
       console.error('페이지 추가 실패:', error)
     }
-  }, [canAddMore, addPage, bindingType, pageStep])
+  }, [canAddMore, addPage, bindingType, pageStep, orderFixedPageCount])
 
   const handleDeletePage = useCallback((pageId: string) => {
-    // 제본 최소페이지(예: 무선 32p) 미만으로 삭제 차단.
-    //   호스트 pageCountMin 을 보낸 세션은 제본 최소가 적용되지 않으므로 일반 문구로 안내한다.
-    if (!canDeletePage(pageId)) {
-      const store = useEditorStore.getState()
-      const unit = store.getPageDeleteUnit()
-      // 단위 삭제에 필요한 인접 페이지가 부족한 경우(필수 페이지 사이 등) 별도 안내
-      const groupShort = pageStep && unit > 1 && store.getDeleteGroup(pageId).length !== unit
-      showToast(
-        groupShort
-          ? `내지 ${pageStep}페이지 단위 상품이라 이 위치에서는 함께 삭제할 페이지가 부족합니다.`
-          : bindingType === BindingType.PERFECT &&
-              bindingPageBounds(bindingType, hostPageLimitSides).minPages !== undefined
-            ? '무선제본은 최소 32페이지가 필요해 더 삭제할 수 없습니다.'
-            : '최소 페이지 수 제한으로 삭제할 수 없습니다.',
-        'warning',
-        2500,
-      )
-      return
-    }
-    // 증감 단위만큼 인접 페이지를 함께 삭제(pageStep=null → 대상 1장, 기존 동작).
-    const groupIds = pageStep ? useEditorStore.getState().getDeleteGroup(pageId) : [pageId]
-    // 삭제 전 pageId → canvasId 를 확정한다(순차 삭제 중 인덱스가 밀리므로 id 로 지운다).
-    const canvasIds: string[] = []
-    for (const id of groupIds) {
-      const pageIndex = pages.findIndex((p) => p.id === id)
-      if (pageIndex === -1) return
-      // allCanvas에서 해당 인덱스의 canvasId 가져오기
-      const canvas = allCanvas[pageIndex]
-      if (!canvas) return
-      canvasIds.push(canvas.id)
-    }
-
-    for (const canvasId of canvasIds) deletePage(canvasId)
-    if (canvasIds.length > 1) {
-      const removed = canvasIds.length * useEditorStore.getState().getPageStepPerCanvas()
-      showToast(`내지 ${pageStep}페이지 단위 상품이라 인접 페이지까지 ${removed}페이지가 삭제되었습니다.`, 'info', 2500)
-    }
-  }, [pages, allCanvas, deletePage, canDeletePage, bindingType, hostPageLimitSides, pageStep])
+    if (orderFixedPageCount) return // 버튼 미렌더의 2차 방어(스토어 canDeletePage 도 false)
+    // 필수·제본/호스트 최소·pageStep 인접 묶음 가드 → 확인 모달 → 삭제
+    requestPageDelete(pageId)
+  }, [orderFixedPageCount, requestPageDelete])
 
   const [dragSourceIdx, setDragSourceIdx] = useState<number | null>(null)
   const [dragOver, setDragOver] = useState<{ idx: number; before: boolean } | null>(null)
@@ -308,7 +277,7 @@ export const SpreadPagePanel = memo(function SpreadPagePanel({
                   isActive={currentPageIndex === index}
                   onSelect={(i) => setPage(i)}
                   onDelete={handleDeletePage}
-                  canDelete={!page.required && pages.length > 1}
+                  canDelete={!orderFixedPageCount && !page.required && pages.length > 1}
                   isDragging={dragSourceIdx === index}
                   draggable={dragEnabled}
                   onDragStart={handleDragStart(index)}
@@ -364,7 +333,7 @@ export const SpreadPagePanel = memo(function SpreadPagePanel({
                     isActive={currentPageIndex === index + 1}
                     onSelect={handleSelectInnerPage}
                     onDelete={handleDeletePage}
-                    canDelete={!page.required && innerPages.length > 1}
+                    canDelete={!orderFixedPageCount && !page.required && innerPages.length > 1}
                     isDragging={dragSourceIdx === index + 1}
                     draggable={dragEnabled}
                     onDragStart={handleDragStart(index + 1)}
@@ -387,28 +356,48 @@ export const SpreadPagePanel = memo(function SpreadPagePanel({
         )}
       </div>
 
-      {/* 페이지 추가 버튼 - 가로면 오른쪽 / 세로면 하단 고정 */}
-      <div
-        className={cn(
-          'shrink-0 flex items-center justify-center border-gray-100',
-          isVertical ? 'w-full py-3 border-t' : 'h-full px-4 border-l'
-        )}
-      >
-        <button
-          onClick={handleAddPage}
-          disabled={!canAddMore}
+      {/* 페이지 삭제(현재 펼침면/페이지) — 휴대폰 하단 막대·세로 패널 공용. 주문 고정이면 숨김 */}
+      {!orderFixedPageCount && (
+        <div
           className={cn(
-            'flex items-center justify-center rounded-lg border-2 border-dashed transition-colors',
-            isVertical ? 'w-16 h-16' : 'w-20 h-28',
-            canAddMore
-              ? 'border-gray-300 hover:border-blue-400 hover:bg-blue-50 text-gray-400 hover:text-blue-500'
-              : 'border-gray-200 text-gray-300 cursor-not-allowed'
+            'shrink-0 flex items-center justify-center',
+            isVertical ? 'w-full py-2 border-t border-gray-100' : 'h-full px-2',
           )}
-          title={canAddMore ? '내지 페이지 추가' : '최대 페이지 수에 도달했습니다'}
         >
-          <Plus className="w-6 h-6" />
-        </button>
-      </div>
+          <PageDeleteBarButton
+            targetId={pages[currentPageIndex]?.id}
+            mode="spread"
+            orientation={orientation}
+            idPrefix="spread-nav-page-delete"
+          />
+        </div>
+      )}
+
+      {/* 페이지 추가 버튼 - 가로면 오른쪽 / 세로면 하단 고정. 주문 고정이면 숨김 */}
+      {!orderFixedPageCount && (
+        <div
+          className={cn(
+            'shrink-0 flex items-center justify-center border-gray-100',
+            isVertical ? 'w-full py-3 border-t' : 'h-full px-4 border-l'
+          )}
+        >
+          <button
+            onClick={handleAddPage}
+            disabled={!canAddMore}
+            className={cn(
+              'flex items-center justify-center rounded-lg border-2 border-dashed transition-colors',
+              isVertical ? 'w-16 h-16' : 'w-20 h-28',
+              canAddMore
+                ? 'border-gray-300 hover:border-blue-400 hover:bg-blue-50 text-gray-400 hover:text-blue-500'
+                : 'border-gray-200 text-gray-300 cursor-not-allowed'
+            )}
+            title={canAddMore ? '내지 페이지 추가' : '최대 페이지 수에 도달했습니다'}
+          >
+            <Plus className="w-6 h-6" />
+          </button>
+        </div>
+      )}
+      {pageDeleteDialog}
     </div>
   )
 })

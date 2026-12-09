@@ -199,6 +199,15 @@ describe('PhotoPrintPanel', () => {
     expect(screen.queryByTestId('photo-lowres-1')).toBeNull()
   })
 
+  it('주문 총 매수 세션(주문 고정 — 페이지 삭제 없음): 합계 초과 배지는 사진 삭제가 아니라 매수 조정을 안내', () => {
+    wire(profile(MINIMAL_OPTIONS), 6) // digital 6캔버스 → 사진 3장, 모두 최소 매수 1
+    act(() => usePhotoPrintStore.getState().setOrderTotalCopies(2))
+    const badge = screen.getByTestId('photo-total-copies')
+    expect(badge.textContent).toContain('합계 3매 / 주문 2매')
+    expect(badge.textContent).toContain('사진별 매수를 줄여 합계를 2매로 맞춰 주세요')
+    expect(badge.textContent).not.toMatch(/지워|지우거나/)
+  })
+
   it('pickSharedOptions 는 copies/index/canvasIndex 를 제외한다', () => {
     expect(
       pickSharedOptions({

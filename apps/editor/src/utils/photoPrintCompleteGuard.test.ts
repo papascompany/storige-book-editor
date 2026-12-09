@@ -75,6 +75,10 @@ describe('emptyPhotoPrintSlotsMessage', () => {
     expect(emptyPhotoPrintSlotsMessage([1, 3])).toBe('사진이 없는 칸이 2개 있습니다(1, 3번째). 사진을 넣거나 빈 칸을 삭제한 뒤 완료해 주세요.')
     expect(emptyPhotoPrintSlotsMessage([1, 2, 3, 4, 5, 6, 7])).toContain('(1, 2, 3, 4, 5번째 외 2개)')
   })
+
+  it('orderFixed 면 빈 칸 삭제 대신 사진 넣기만 안내', () => {
+    expect(emptyPhotoPrintSlotsMessage([1, 3], true)).toBe('사진이 없는 칸이 2개 있습니다(1, 3번째). 빈 칸에 사진을 넣은 뒤 완료해 주세요.')
+  })
 })
 
 describe('getPhotoPrintCompleteBlockMessage', () => {
@@ -131,9 +135,25 @@ describe('주문 총 매수(orderOptions.totalCopies, v1.35)', () => {
     expect(getPhotoPrintCompleteBlockMessage()).toBeNull()
   })
 
-  it('모든 사진이 최소 매수면 사진(페이지) 삭제를 안내한다', () => {
+  // 주문 총 매수가 있는 세션 = 주문 고정(페이지 삭제 없음, 2026-12-09) → 사진 삭제가 아니라 매수 조정을 안내한다.
+  it('모든 사진이 최소 매수여도 주문 고정이면 사진 삭제 대신 매수 조정을 안내한다', () => {
     setup([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], 10)
-    expect(getPhotoPrintCompleteBlockMessage()).toContain('사진(페이지)을 지워 2매를 줄여')
+    const msg = getPhotoPrintCompleteBlockMessage()
+    expect(msg).toContain('사진별 매수를 줄여 합계를 10매로 맞춰 주세요')
+    expect(msg).not.toMatch(/지워|지우거나|삭제/)
+  })
+
+  it('일부만 매수로 줄일 수 있어도 주문 고정이면 삭제를 안내하지 않는다', () => {
+    setup([2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], 10)
+    expect(getPhotoPrintCompleteBlockMessage()).toBe(totalCopiesMismatchMessage(13, 10, 1, true))
+    expect(getPhotoPrintCompleteBlockMessage()).toContain('사진별 매수를 줄여 합계를 10매로 맞춰 주세요')
+  })
+
+  it('주문 고정 세션의 빈 칸 안내는 빈 칸 삭제를 말하지 않는다', () => {
+    setup([5, 5], 10)
+    useAppStore.setState({ allCanvas: [page(true), page(false)] as never })
+    const msg = getPhotoPrintCompleteBlockMessage()
+    expect(msg).toBe('사진이 없는 칸이 1개 있습니다(2번째). 빈 칸에 사진을 넣은 뒤 완료해 주세요.')
   })
 
   it('totalCopiesFixHint: 많음(매수로 가능/일부/불가)·적음', () => {
@@ -141,6 +161,13 @@ describe('주문 총 매수(orderOptions.totalCopies, v1.35)', () => {
     expect(totalCopiesFixHint(12, 10, 1)).toBe('사진(페이지)을 지우거나 매수를 줄여 2매를 맞춰 주세요')
     expect(totalCopiesFixHint(12, 10, 0)).toBe('사진(페이지)을 지워 2매를 줄여 주세요')
     expect(totalCopiesFixHint(7, 10, 0)).toBe('3매를 더해 주세요')
+  })
+
+  it('totalCopiesFixHint(orderFixed): 삭제 안내 대신 매수 조정, 매수로 가능·적음은 그대로', () => {
+    expect(totalCopiesFixHint(12, 10, 5, true)).toBe('사진별 매수에서 2매를 줄여 주세요')
+    expect(totalCopiesFixHint(12, 10, 1, true)).toBe('사진별 매수를 줄여 합계를 10매로 맞춰 주세요')
+    expect(totalCopiesFixHint(12, 10, 0, true)).toBe('사진별 매수를 줄여 합계를 10매로 맞춰 주세요')
+    expect(totalCopiesFixHint(7, 10, 0, true)).toBe('3매를 더해 주세요')
   })
 
   it('photoPrintReducibleCopies', () => {

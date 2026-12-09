@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import type { ProductProfile } from '@storige/types'
 
 const seedPhotoPrintCanvas = vi.fn(async () => true)
@@ -88,6 +88,11 @@ function wire(opts: { canvasCount: number; profile: ProductProfile | null; pageS
 }
 
 const deleteButtons = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.delete-btn'))
+// 페이지 삭제는 「페이지 삭제」 확인 모달을 거친다(2026-12-09 공용 로직) — 허용된 삭제만 모달이 열린다.
+const confirmPageDelete = () => {
+  const dialog = screen.getByRole('alertdialog', { name: '페이지 삭제' })
+  fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }))
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -132,6 +137,7 @@ describe('SidePanel — range 프로파일 (사진인화)', () => {
     wire({ canvasCount: 6, profile: digitalProfile, pageStep: 2, min: 2, max: 40 })
     expect(deleteButtons()).toHaveLength(6)
     fireEvent.click(deleteButtons()[2])
+    confirmPageDelete()
     expect(deletePageMock).toHaveBeenCalledTimes(2)
     expect(deletePageMock.mock.calls.map((c) => c[0])).toEqual(['c2', 'c3'])
     expect(syncPhotoPrintItemsWithCanvases).toHaveBeenCalledTimes(1)
@@ -167,6 +173,7 @@ describe('SidePanel — range 프로파일 (사진인화)', () => {
     expect(seedPhotoPrintCanvas).toHaveBeenCalledTimes(1)
     expect(syncPhotoPrintItemsWithCanvases).toHaveBeenCalledTimes(1)
     fireEvent.click(deleteButtons()[1])
+    confirmPageDelete()
     expect(deletePageMock.mock.calls.map((c) => c[0])).toEqual(['c1'])
     expect(syncPhotoPrintItemsWithCanvases).toHaveBeenCalledTimes(2)
   })
@@ -178,6 +185,7 @@ describe('SidePanel — range 프로파일 (사진인화)', () => {
     })
     expect(addPageMock).toHaveBeenCalledTimes(1)
     fireEvent.click(deleteButtons()[1])
+    confirmPageDelete()
     expect(deletePageMock.mock.calls.map((c) => c[0])).toEqual(['c1'])
     expect(seedPhotoPrintCanvas).not.toHaveBeenCalled()
     expect(syncPhotoPrintItemsWithCanvases).not.toHaveBeenCalled()
@@ -189,6 +197,7 @@ describe('SidePanel — 사진 단위 삭제', () => {
     wire({ canvasCount: 6, profile: digitalProfile, pageStep: 2, min: 2, max: 40 })
     seedItems(digitalProfile, 6)
     fireEvent.click(deleteButtons()[3])
+    confirmPageDelete()
     expect(deletePageMock.mock.calls.map((c) => c[0])).toEqual(['c2', 'c3'])
     // 끝 잘림(syncWithCanvasCount)이었다면 [5, 2] 가 남아 C 의 매수 4 가 B 사진에 붙었다
     expect(itemSummary()).toEqual([
@@ -203,6 +212,7 @@ describe('SidePanel — 사진 단위 삭제', () => {
     wire({ canvasCount: 6, profile: digitalProfile, pageStep: 2, min: 2, max: 40 })
     seedItems(digitalProfile, 6)
     fireEvent.click(deleteButtons()[0])
+    confirmPageDelete()
     expect(deletePageMock.mock.calls.map((c) => c[0])).toEqual(['c0', 'c1'])
     expect(itemSummary()).toEqual([
       [0, 0, 2],
@@ -214,6 +224,7 @@ describe('SidePanel — 사진 단위 삭제', () => {
     wire({ canvasCount: 3, profile: chemicalProfile, pageStep: null, min: 1, max: 200 })
     seedItems(chemicalProfile, 3)
     fireEvent.click(deleteButtons()[1])
+    confirmPageDelete()
     expect(deletePageMock.mock.calls.map((c) => c[0])).toEqual(['c1'])
     expect(itemSummary()).toEqual([
       [0, 0, 5],
@@ -232,5 +243,55 @@ describe('SidePanel — 사진 단위 삭제', () => {
     expect(showToast).toHaveBeenCalledWith('최소 사진 수 제한으로 삭제할 수 없습니다.', 'warning', 2500)
     expect(itemSummary()).toEqual(before)
     expect(syncPhotoPrintItemsWithCanvases).not.toHaveBeenCalled()
+  })
+})
+
+// 주문 고정(2026-12-09): 사진인화 주문 총 매수 / 호스트 쪽수 단일 값 세션은 페이지 삭제 UI 를 숨긴다.
+describe('SidePanel — 주문 고정 세션 페이지 추가·삭제 숨김 · 확인 모달', () => {
+  it('사진인화(주문 총 매수 없음) 회귀: 추가 버튼 노출 + 추가 동작', async () => {
+    wire({ canvasCount: 3, profile: chemicalProfile, pageStep: null, min: 1, max: 200 })
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('페이지 추가'))
+    })
+    expect(addPageMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('사진인화 + 주문 총 매수(orderTotalCopies): 삭제 버튼 없음', () => {
+    seedItems(digitalProfile, 6)
+    usePhotoPrintStore.getState().setOrderTotalCopies(11)
+    wire({ canvasCount: 6, profile: digitalProfile, pageStep: 2, min: 2, max: 40 })
+    expect(deleteButtons()).toHaveLength(0)
+    expect(useEditorStore.getState().canDeletePage('c1')).toBe(false)
+    // 페이지(사진 칸) 추가도 숨김(2026-12-10) + 스토어 게이트 false
+    expect(screen.queryByLabelText('페이지 추가')).toBeNull()
+    expect(useEditorStore.getState().canAddMorePages()).toBe(false)
+    expect(addPageMock).not.toHaveBeenCalled()
+  })
+
+  it('비사진인화 + 호스트 쪽수 단일 값(hostPageCountFixed): 삭제 버튼 없음', () => {
+    useEditorStore.setState({ hostPageCountFixed: true })
+    wire({ canvasCount: 4, profile: null, pageStep: null, min: 1, max: 99 })
+    expect(deleteButtons()).toHaveLength(0)
+    expect(screen.queryByLabelText('페이지 추가')).toBeNull()
+    expect(useEditorStore.getState().canAddMorePages()).toBe(false)
+    useEditorStore.setState({ hostPageCountFixed: false })
+  })
+
+  it('사진인화(주문 총 매수 없음): 삭제 버튼 → 「페이지 삭제」 확인 모달(사진 단위 문구), 취소하면 그대로', () => {
+    wire({ canvasCount: 6, profile: digitalProfile, pageStep: 2, min: 2, max: 40 })
+    seedItems(digitalProfile, 6)
+    expect(deleteButtons()).toHaveLength(6)
+    expect(deleteButtons()[3].getAttribute('aria-label')).toBe('페이지 삭제')
+    fireEvent.click(deleteButtons()[3])
+    const dialog = screen.getByRole('alertdialog', { name: '페이지 삭제' })
+    expect(dialog.textContent).toContain('사진 2(앞/뒤)을(를) 삭제합니다. 페이지 안의 사진·글자도 함께 지워집니다.')
+    fireEvent.click(within(dialog).getByRole('button', { name: '취소' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(deletePageMock).not.toHaveBeenCalled()
+    expect(itemSummary()).toEqual([
+      [0, 0, 5],
+      [1, 2, 2],
+      [2, 4, 4],
+    ])
   })
 })

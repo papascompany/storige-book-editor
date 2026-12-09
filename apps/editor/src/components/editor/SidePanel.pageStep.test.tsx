@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import SidePanel from './SidePanel'
 import { useAppStore } from '@/stores/useAppStore'
 import { useEditorStore } from '@/stores/useEditorStore'
@@ -54,6 +54,11 @@ function wire(opts: { canvasCount: number; pageStep: number | null; min?: number
 }
 
 const deleteButtons = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.delete-btn'))
+// 페이지 삭제는 「페이지 삭제」 확인 모달을 거친다(2026-12-09 공용 로직) — 허용된 삭제만 모달이 열린다.
+const confirmPageDelete = () => {
+  const dialog = screen.getByRole('alertdialog', { name: '페이지 삭제' })
+  fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }))
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -98,12 +103,14 @@ describe('SidePanel — pageStep 단위 추가/삭제', () => {
   it('pageStep=2, 6장: 3번째 페이지 삭제 → 대상+뒤 인접 1장 묶음 삭제', () => {
     wire({ canvasCount: 6, pageStep: 2 })
     fireEvent.click(deleteButtons()[2])
+    confirmPageDelete()
     expect(deletePageMock.mock.calls.map((c) => c[0])).toEqual(['c2', 'c3'])
   })
 
   it('pageStep=2, 마지막 페이지 삭제 → 뒤가 없으면 앞 인접과 묶는다', () => {
     wire({ canvasCount: 6, pageStep: 2 })
     fireEvent.click(deleteButtons()[5])
+    confirmPageDelete()
     expect(deletePageMock.mock.calls.map((c) => c[0])).toEqual(['c5', 'c4'])
   })
 
@@ -120,6 +127,7 @@ describe('SidePanel — pageStep 단위 추가/삭제', () => {
     })
     expect(addPageMock).toHaveBeenCalledTimes(1)
     fireEvent.click(deleteButtons()[1])
+    confirmPageDelete()
     expect(deletePageMock.mock.calls.map((c) => c[0])).toEqual(['c1'])
   })
 })
