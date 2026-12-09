@@ -865,6 +865,8 @@ class WorkspacePlugin extends PluginBase {
       if (obj.excludeFromExport) continue
       if (obj.id && excludedIds.has(obj.id)) continue
       if (obj.extensionType && excludedExtTypes.has(obj.extensionType)) continue
+      // 틀 안 사진은 틀 모양으로 잘려 보인다 — 보이는 범위는 틀이므로 틀만 검사한다(2026-12-10, 틀 밖 사진 오경고)
+      if (obj.extensionType === 'fillImage' && (obj as any).parentLayerId) continue
 
       // scene(absolute) 좌표 바운딩 — 줌/팬 무관 정합
       const br = obj.getBoundingRect(true, true)

@@ -1304,7 +1304,12 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
         evented: false
       })
 
-      const text = core.createText(filled ? '사진 교체' : '이미지 채우기', {
+      // 고객 편집의 채워진 틀은 누르면 사진 편집으로 간다(교체는 버튼 줄) — 안내 문구도 맞춘다
+      const filledLabel =
+        (frame as { __keepFrame?: boolean }).__keepFrame === true || !useSettingsStore.getState().currentSettings.editMode
+          ? '사진 편집'
+          : '사진 교체'
+      const text = core.createText(filled ? filledLabel : '이미지 채우기', {
         fill: '#fff',
         fontSize: Math.max(12, Math.min(w, h) / 10),
         originX: 'center',
@@ -1456,6 +1461,8 @@ export const useImageStore = create<ImageState & ImageActions>()((set, get) => (
       const plugin = useAppStore.getState().getPlugin?.('FrameInteractionPlugin') as
         | { enterAdjust?: (f: FabricObject) => boolean }
         | undefined
+      // 눌러 들어오면서 생긴 hover 오버레이는 frame.evented=false 로 mouseout 이 오지 않아 남는다 → 직접 지운다(2026-12-10)
+      removeOverlay()
       plugin?.enterAdjust?.(frame)
     }
     // 마우스로 채워진 사진인화 틀을 눌렀는지(눌린 지점 — 좌표를 못 읽으면 거리 판정 생략)

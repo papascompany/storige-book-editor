@@ -146,6 +146,8 @@ export default function ObjectActionBar() {
   const requestDeleteSelection = useAppStore((s) => s.requestDeleteSelection)
   const editMode = useSettingsStore((s) => s.currentSettings.editMode)
   const isCoarse = useIsCoarsePointer()
+  // 좁은 화면(휴대폰 폭 브라우저·작은 창)은 마우스여도 사진 편집 줄을 아이콘만으로(2026-12-10 실측: 390px 에서 넘침)
+  const compact = isCoarse || (typeof window !== 'undefined' && window.innerWidth < 640)
 
   const [bar, setBar] = useState<BarState | null>(null)
 
@@ -154,7 +156,7 @@ export default function ObjectActionBar() {
   // 틀 안 사진 편집 줄(2026-12-10): 슬라이더·교체·회전·처음 맞춤·완료(·사진 삭제) — 휴대폰은 아이콘만이라 360px 폭 안에 든다
   const estBarWidth = Math.max(
     buttonSizePx * 2 + 4 /* gap */ + 8 /* padding */ + 88 /* 사진 맞춤 */ + 88 /* 사진 넣기·교체 */,
-    isCoarse ? 80 + buttonSizePx * 4 + 64 + 20 + 8 : 96 + 88 + buttonSizePx * 2 + 96 + 60 + 20 + 8,
+    compact ? 80 + buttonSizePx * 4 + 64 + 20 + 8 : 96 + 88 + buttonSizePx * 2 + 96 + 60 + 20 + 8,
   )
   const estBarHeight = buttonSizePx + 8
 
@@ -432,7 +434,7 @@ export default function ObjectActionBar() {
             className={`${buttonClass} gap-1 !w-auto px-2 text-xs font-medium whitespace-nowrap`}
           >
             <ImagePlus className={isCoarse ? 'h-5 w-5' : 'h-4 w-4'} />
-            {!(bar.photoTools && isCoarse) && <span>{bar.photo === 'fill' ? '사진 넣기' : '사진 교체'}</span>}
+            {!(bar.photoTools && compact) && <span>{bar.photo === 'fill' ? '사진 넣기' : '사진 교체'}</span>}
           </button>
         )}
         {bar.adjust === 'enter' && (
@@ -461,7 +463,7 @@ export default function ObjectActionBar() {
               onPointerUp={commitZoom}
               onKeyUp={commitZoom}
               onBlur={commitZoom}
-              className={isCoarse ? 'w-20 h-11 accent-editor-accent' : 'w-24 accent-editor-accent'}
+              className={isCoarse ? 'w-20 h-11 accent-editor-accent' : compact ? 'w-20 accent-editor-accent' : 'w-24 accent-editor-accent'}
             />
           </label>
         )}
@@ -485,7 +487,7 @@ export default function ObjectActionBar() {
             className={`${buttonClass} gap-1 !w-auto px-2 text-xs font-medium whitespace-nowrap`}
           >
             <Maximize className={isCoarse ? 'h-5 w-5' : 'h-4 w-4'} />
-            {!isCoarse && <span>처음 맞춤</span>}
+            {!compact && <span>처음 맞춤</span>}
           </button>
         )}
         {bar.adjust === 'exit' && (
