@@ -867,9 +867,12 @@ export class EditSessionsController {
         );
       }
     }
+    // 파트너 잠금은 고객 복원만 막는다 — 관리자(staff) 복원은 잠금과 무관(update/complete 의 staff 경로와 같은 규칙).
     const restored = op
       ? await this.editSessionsService.restoreVersion(id, vid, userId, op)
-      : await this.editSessionsService.restoreVersion(id, vid, userId);
+      : this.isStaffRole(user)
+        ? await this.editSessionsService.restoreVersion(id, vid, userId, null, { bypassLock: true })
+        : await this.editSessionsService.restoreVersion(id, vid, userId);
     return this.respond(restored, user);
   }
 

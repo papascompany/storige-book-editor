@@ -60,6 +60,13 @@ import { computeEditRetention, editRetentionExpired } from '../staff-edit-data/e
 import { staffAuditUnavailable, staffDeleteNotAllowed } from '../staff-edit-data/staff-actor';
 import { restoreWindowClosed } from '../staff-edit-data/staff-delete-window';
 import { resolveSessionPageCount } from './session-page-count';
+import {
+  SESSION_LOCK_METADATA_KEY,
+  SessionLockRecord,
+  sessionLockOf,
+  sessionLockedError,
+  withLockFrom,
+} from './session-lock';
 import { deriveSheetValidationRules, resolveSessionProductProfile } from './sheet-validation-rules';
 import { SheetMapError, buildSheetMap } from './sheet-map';
 import {
@@ -216,7 +223,7 @@ export function photoJpegRevisionRequestId(revision: number): string {
  * 서버가 만든 값을 서비스 create 로 직접 넘긴다.
  * 편집기·호스트의 PATCH 가 이 키를 보내도 무시하고 기존 값을 유지한다(test 세션의 live 위장·revision 위조 방지).
  */
-export const SESSION_METADATA_SERVER_OWNED_KEYS = ['launch', 'revision', 'production', 'productProfile'] as const;
+export const SESSION_METADATA_SERVER_OWNED_KEYS = ['launch', 'revision', 'production', 'productProfile', SESSION_LOCK_METADATA_KEY] as const;
 
 export function mergeSessionMetadata(
   existing: Record<string, any> | null | undefined,
@@ -991,6 +998,12 @@ export class EditSessionsService {
         message: '이 세션을 수정할 권한이 없습니다.',
       });
     }
+    // 파트너 잠금 — 고객(소유자·게스트·레거시 관리자 대리) 저장 거부. 운영자·staff 는 잠금과 무관.
+    const bypassLock = !!(op || staff);
+    if (!bypassLock) {
+      const lock = sessionLockOf(session.metadata);
+      if (lock) throw sessionLockedError(lock);
+    }
     // 레거시 관리자 경로(admin JWT 의 게스트 세션 수정): 게스트 토큰 경로가 아니고 staff 역할로 통과한 경우만
     // 보관기간 확인 + 감사(fail-closed).
     const legacyStaffGuest =
@@ -1138,6 +1151,17 @@ export class EditSessionsService {
     if (dto.contentPdfFileId === null) {
       session.contentPdfMode = null;
       patch.contentPdfMode = null;
+    }
+
+    // 저장 직전 잠금 재확인 — 이 요청을 처리하는 사이 파트너가 잠갔으면 고객 저장은 거부하고,
+    // metadata 를 쓰는 경우에는 최신 잠금 키를 유지한다(읽어 둔 옛 metadata 로 잠금을 지우지 않게).
+    if (!bypassLock || patch.metadata !== undefined) {
+      const freshLock = await this.readFreshLock(session.id);
+      if (!bypassLock && freshLock) throw sessionLockedError(freshLock);
+      if (patch.metadata !== undefined) {
+        session.metadata = withLockFrom(session.metadata, freshLock);
+        patch.metadata = session.metadata;
+      }
     }
 
     // 요청이 건드린 열만 저장한다. 읽어 둔 엔티티를 통째로 저장하면, 거의 동시에 처리된 다른 수정이
@@ -1407,10 +1431,16 @@ export class EditSessionsService {
     versionId: string,
     userId: number,
     partnerOperator?: PartnerOperatorGrant | null,
+    opts?: { bypassLock?: boolean },
   ): Promise<EditSessionEntity> {
     const session = await this.findById(sessionId);
     // 운영자 대리 편집: 컨트롤러 검사와 별도로 권한 범위를 다시 확인한다(같은 404).
     if (partnerOperator) this.assertTenantScope(session, { partnerOperator });
+    // 파트너 잠금 — 고객(소유자·게스트) 복원 거부. 운영자·관리자(bypassLock) 경로는 잠금과 무관.
+    if (!partnerOperator && opts?.bypassLock !== true) {
+      const lock = sessionLockOf(session.metadata);
+      if (lock) throw sessionLockedError(lock);
+    }
     // PDF 첨부 ↔ 편집 배타(replace 모드) — update() 와 동일 가드. 복원도 canvasData 변경이므로
     // 스냅샷 생성·save 이전(부수효과 0)에 차단한다. underlay 모드는 허용.
     if (
@@ -1752,6 +1782,12 @@ export class EditSessionsService {
         message: '이 세션을 완료할 권한이 없습니다.',
       });
     }
+    // 파트너 잠금 — 고객 편집완료(재완료 포함) 거부. 운영자·staff 는 잠금과 무관.
+    const bypassLock = !!(op || staff);
+    if (!bypassLock) {
+      const lock = sessionLockOf(session.metadata);
+      if (lock) throw sessionLockedError(lock);
+    }
     // 레거시 관리자 경로(admin JWT 의 게스트 세션 완료) — 보관기간 확인 + 감사(fail-closed).
     if (!op && !staff && isGuest && typeof caller?.adminUserId === 'string') {
       await this.gateLegacyStaffMutation(session, caller.adminUserId, 'guest_complete');
@@ -1806,6 +1842,12 @@ export class EditSessionsService {
     session.metadata =
       (await this.stampProductProfileSnapshot(session.metadata, session.templateSetId, `complete ${id}`)) ??
       session.metadata;
+
+    // 저장 직전 잠금 재확인 — CMYK 변환 등 처리 도중 파트너가 잠갔으면 고객 완료는 거부하고, 통째 저장이
+    // 최신 잠금 키를 옛 값으로 지우지 않게 맞춘다.
+    const freshLock = await this.readFreshLock(session.id);
+    if (!bypassLock && freshLock) throw sessionLockedError(freshLock);
+    session.metadata = withLockFrom(session.metadata, freshLock);
 
     const saved = await this.sessionRepository.save(session);
     // CMYK 변환으로 파일을 바꿨으면 다시 읽는다 — coverFileId/contentFileId(@RelationId)와 coverFile 관계(썸네일)가
@@ -2922,10 +2964,44 @@ export class EditSessionsService {
         code: 'PERMISSION_DENIED',
         message: '이 세션을 삭제할 권한이 없습니다.',
       });
+    } else {
+      // 소유자 삭제 — 파트너 잠금이면 거부(운영자·staff 삭제는 잠금과 무관)
+      const lock = sessionLockOf(session.metadata);
+      if (lock) throw sessionLockedError(lock);
     }
 
     await this.sessionRepository.softDelete(id);
     this.logger.log(`Deleted edit session ${id}`);
+  }
+
+  /** DB 의 최신 metadata.lock — 읽어 둔 엔티티와 별개로 저장 직전에 다시 본다 */
+  private async readFreshLock(id: string): Promise<SessionLockRecord | null> {
+    const row = await this.sessionRepository.findOne({ where: { id }, select: ['id', 'metadata'] });
+    return sessionLockOf(row?.metadata ?? null);
+  }
+
+  /**
+   * 파트너 잠금 설정/해제 (파트너 v1 POST /sessions/:id/lock·unlock 전용 — 사이트·env 판정은 호출부가 끝낸 뒤).
+   * metadata 열만 갱신한다. 이미 잠긴 세션을 다시 잠그면 최초 잠금 기록을 그대로 돌려준다(멱등).
+   * @returns 적용 후 잠금 기록(해제면 null)
+   */
+  async setPartnerLock(
+    id: string,
+    lock: { reason: string | null } | null,
+  ): Promise<SessionLockRecord | null> {
+    const row = await this.sessionRepository.findOne({ where: { id }, select: ['id', 'metadata'] });
+    if (!row) {
+      throw new NotFoundException({ code: 'SESSION_NOT_FOUND', message: '편집 세션을 찾을 수 없습니다.', details: { sessionId: id } });
+    }
+    const current = sessionLockOf(row.metadata);
+    if (lock && current) return current;
+    if (!lock && !current) return null;
+    const next: SessionLockRecord | null = lock
+      ? { at: new Date().toISOString(), by: 'partner', reason: lock.reason }
+      : null;
+    await this.sessionRepository.update(id, { metadata: withLockFrom(row.metadata, next) } as any);
+    this.logger.log(`[partner-lock] session=${id} ${next ? 'locked' : 'unlocked'}`);
+    return next;
   }
 
   /**

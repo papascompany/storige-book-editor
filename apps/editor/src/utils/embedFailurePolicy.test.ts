@@ -4,6 +4,8 @@ import {
   EMBED_FAILURE_MESSAGES,
   EmbedInitError,
   SAVE_FAILURE_MESSAGES,
+  SESSION_LOCKED_MESSAGE,
+  isSessionLockedError,
   canCreateSessionAfterOrderLookupFailure,
   classifyRequestFailure,
   resolveInitFailure,
@@ -249,5 +251,23 @@ describe('saveFailureMessage', () => {
     const all = [...Object.values(SAVE_FAILURE_MESSAGES.save), ...Object.values(SAVE_FAILURE_MESSAGES.complete)]
     expect(new Set(all).size).toBe(all.length)
     for (const text of all) for (const fragment of RAW_FRAGMENTS) expect(text).not.toContain(fragment)
+  })
+})
+
+describe('파트너 세션 잠금(409 SESSION_LOCKED)', () => {
+  it('409 + code SESSION_LOCKED 만 잠금으로 본다', () => {
+    expect(isSessionLockedError(httpError(409, { code: 'SESSION_LOCKED' }))).toBe(true)
+    expect(isSessionLockedError(httpError(409, { code: 'OTHER' }))).toBe(false)
+    expect(isSessionLockedError(httpError(403, { code: 'SESSION_LOCKED' }))).toBe(false)
+    expect(isSessionLockedError(networkError())).toBe(false)
+    expect(isSessionLockedError(new Error('x'))).toBe(false)
+  })
+
+  it('저장·완료 모두 잠금 안내 문구', () => {
+    const err = httpError(409, { code: 'SESSION_LOCKED', message: '주문 처리가 시작되어 더 이상 수정할 수 없습니다.' })
+    expect(saveFailureMessage(err, 'save')).toBe(SESSION_LOCKED_MESSAGE)
+    expect(saveFailureMessage(err, 'complete')).toBe(SESSION_LOCKED_MESSAGE)
+    // 다른 409 는 종전 거절 문구
+    expect(saveFailureMessage(httpError(409, {}), 'save')).toBe(SAVE_FAILURE_MESSAGES.save.rejected)
   })
 })

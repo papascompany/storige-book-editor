@@ -129,6 +129,7 @@ describe('PartnerSessionsService (P2-b 1-call 런처)', () => {
   const requestDuplexSplitResynthesis = jest.fn();
   const requestSheetMapResynthesis = jest.fn();
   const requestPhotoJpegResynthesis = jest.fn();
+  const setPartnerLock = jest.fn();
   const tsFindOne = jest.fn();
   const createShopSession = jest.fn();
   const issueOutputUrls = jest.fn();
@@ -145,6 +146,7 @@ describe('PartnerSessionsService (P2-b 1-call 런처)', () => {
         requestDuplexSplitResynthesis,
         requestSheetMapResynthesis,
         requestPhotoJpegResynthesis,
+        setPartnerLock,
       } as never,
       { findOne: tsFindOne } as never,
       { createShopSession } as never,
@@ -487,7 +489,7 @@ describe('PartnerSessionsService (P2-b 1-call 런처)', () => {
         expect(view.files.map((f) => f.role)).toEqual(['single', 'thumbnail']);
         expect(view.items).toHaveLength(2);
         expect(view.production).toEqual({ sheetMap: failure });
-        expect(Object.keys(view)).toEqual(['sessionId', 'status', 'revision', 'orderSeqno', 'product', 'calendar', 'files', 'items', 'production', 'errorCode', 'errorDetail']);
+        expect(Object.keys(view)).toEqual(['sessionId', 'status', 'revision', 'orderSeqno', 'product', 'calendar', 'files', 'locked', 'lockedAt', 'items', 'production', 'errorCode', 'errorDetail']);
       });
 
       it('실패 기록보다 새 합성 잡이 있으면 잡 상태가 이긴다(ready/synthesizing, errorCode 없음); 더 오래된 잡이면 failed', async () => {
@@ -925,6 +927,49 @@ describe('PartnerSessionsService (P2-b 1-call 런처)', () => {
   });
 
   // ── ⑤ launch ──────────────────────────────────────────────────────────
+  describe('④-d lock / unlock (2026-12-09)', () => {
+    const REC = { at: '2026-12-09T03:00:00.000Z', by: 'partner', reason: '수령' };
+
+    it('lock → 사유 trim 후 setPartnerLock, 응답 {locked:true, lockedAt, reason}', async () => {
+      setPartnerLock.mockResolvedValue(REC);
+      const view = await service.setLock(siteA(), SESSION_ID, true, '  수령  ');
+      expect(setPartnerLock).toHaveBeenCalledWith(SESSION_ID, { reason: '수령' });
+      expect(view).toEqual({ sessionId: SESSION_ID, locked: true, lockedAt: REC.at, reason: '수령' });
+    });
+
+    it('lock 사유 없음·공백 → reason null', async () => {
+      setPartnerLock.mockResolvedValue({ ...REC, reason: null });
+      await service.setLock(siteA(), SESSION_ID, true, '   ');
+      expect(setPartnerLock).toHaveBeenCalledWith(SESSION_ID, { reason: null });
+    });
+
+    it('unlock → setPartnerLock(null), 응답 {locked:false, lockedAt:null}', async () => {
+      setPartnerLock.mockResolvedValue(null);
+      const view = await service.setLock(siteA(), SESSION_ID, false);
+      expect(setPartnerLock).toHaveBeenCalledWith(SESSION_ID, null);
+      expect(view).toEqual({ sessionId: SESSION_ID, locked: false, lockedAt: null, reason: null });
+    });
+
+    it('타 site·env 불일치 세션 → 404, 잠금 미호출', async () => {
+      findById.mockResolvedValue(makeSession({ siteId: SITE_B }));
+      await expectV1(service.setLock(siteA(), SESSION_ID, true), ErrV1.ERR_NOT_FOUND, 404);
+      findById.mockResolvedValue(makeSession());
+      await expectV1(service.setLock(siteA({ env: 'test' }), SESSION_ID, false), ErrV1.ERR_NOT_FOUND, 404);
+      expect(setPartnerLock).not.toHaveBeenCalled();
+    });
+
+    it('deliverables 에 locked/lockedAt 노출', async () => {
+      findById.mockResolvedValue(makeSession());
+      const open = await service.getDeliverables(siteA(), SESSION_ID);
+      expect(open.locked).toBe(false);
+      expect(open.lockedAt).toBeNull();
+      findById.mockResolvedValue(makeSession({ metadata: { launch: { via: 'partner-v1', env: 'live' }, lock: REC } }));
+      const locked = await service.getDeliverables(siteA(), SESSION_ID);
+      expect(locked.locked).toBe(true);
+      expect(locked.lockedAt).toBe(REC.at);
+    });
+  });
+
   describe('⑤ launch', () => {
     const body = () => ({
       member: { seqno: 5, id: 'u@example.com', name: '홍길동' },

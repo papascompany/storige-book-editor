@@ -379,7 +379,8 @@ describe('EditSessions — 회원 경로 회원 식별 (컨트롤러·서비스)
       jest.spyOn(service, 'gateLegacyStaffMutation').mockResolvedValue(undefined);
       const restore = jest.spyOn(service, 'restoreVersion').mockResolvedValue(table[MEMBER_SESSION]);
       await controller.restoreVersion(MEMBER_SESSION, VERSION_ID, { id: 'admin-1', role: 'ADMIN', userId: '1.5' });
-      expect(restore).toHaveBeenCalledWith(MEMBER_SESSION, VERSION_ID, 0);
+      // staff 복원은 파트너 잠금과 무관(bypassLock) — 2026-12-09
+      expect(restore).toHaveBeenCalledWith(MEMBER_SESSION, VERSION_ID, 0, null, { bypassLock: true });
     });
   });
 
