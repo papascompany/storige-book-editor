@@ -223,6 +223,30 @@ class FrameInteractionPlugin extends PluginBase {
     }
   }
 
+  // ── 공개 API — 더블클릭이 없는 터치 기기용 버튼 진입(ObjectActionBar 「사진 맞춤」) ──
+
+  /** 사진이 채워진 프레임이라 adjust 모드에 들어갈 수 있는지 */
+  canAdjust(obj?: fabric.Object | null): boolean {
+    return this._isFilledFrame(obj)
+  }
+
+  /** adjust 모드 중인지(=선택된 사진이 이 프레임의 fillImage) */
+  isAdjusting(): boolean {
+    return this._adjustFrameId !== null
+  }
+
+  /** 버튼 진입 — 더블클릭과 같은 _enterAdjust 경로. 채워진 프레임이 아니면 false */
+  enterAdjust(frame?: fabric.Object | null): boolean {
+    if (!frame || !this._isFilledFrame(frame)) return false
+    this._enterAdjust(frame)
+    return this._adjustFrameId !== null
+  }
+
+  /** 버튼 종료(「완료」) — 프레임을 다시 선택 단위로 */
+  exitAdjust(): void {
+    this._exitAdjust(true)
+  }
+
   private _enterAdjust(frame: fabric.Object) {
     const fore = this._findFore(frame)
     if (!fore) return

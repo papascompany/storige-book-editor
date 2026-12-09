@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Copy, Trash2 } from 'lucide-react'
-import type { CopyPlugin, LockPlugin } from '@storige/canvas-core'
+import { Check, Copy, Move, Trash2 } from 'lucide-react'
+import type { CopyPlugin, FrameInteractionPlugin, LockPlugin } from '@storige/canvas-core'
 import type { fabric } from 'fabric'
 import { useAppStore } from '@/stores/useAppStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
@@ -94,9 +94,18 @@ type ProtectedFlags = {
   type?: string
 }
 
+/**
+ * 사진틀 「사진 맞춤」 버튼 상태.
+ * - 'enter': 사진이 채워진 프레임 단일 선택 → 틀 안 사진 위치·크기 조정(adjust) 진입.
+ *   더블클릭이 없는 터치 기기의 유일한 진입로라, 틀이 이동 잠금(movable=false)이어도 노출한다.
+ * - 'exit': adjust 중 → 「완료」로 종료(프레임 재선택).
+ */
+type AdjustAction = 'enter' | 'exit' | null
+
 interface BarState extends BarPlacement {
   showClone: boolean
   showDelete: boolean
+  adjust: AdjustAction
 }
 
 function isSystemObject(obj: fabric.Object): boolean {
@@ -121,7 +130,7 @@ export default function ObjectActionBar() {
 
   // 바 추정 치수 — clamp 계산용 (버튼 2개 + 패딩). coarse 는 44px+ 터치 타깃.
   const buttonSizePx = isCoarse ? 44 : 32
-  const estBarWidth = buttonSizePx * 2 + 4 /* gap */ + 8 /* padding */
+  const estBarWidth = buttonSizePx * 2 + 4 /* gap */ + 8 /* padding */ + 88 /* 사진 맞춤 */
   const estBarHeight = buttonSizePx + 8
 
   const computeState = useCallback((): BarState | null => {
@@ -129,6 +138,14 @@ export default function ObjectActionBar() {
     const selection = canvas.getActiveObjects() as Array<fabric.Object & ProtectedFlags>
     if (!selection || selection.length === 0) return null
     if (selection.some((obj) => isSystemObject(obj))) return null
+
+    // ── 사진 맞춤(adjust) — 잠금 게이트와 독립 ──
+    const framePlugin = getPlugin<FrameInteractionPlugin>('FrameInteractionPlugin')
+    let adjust: AdjustAction = null
+    if (framePlugin && typeof framePlugin.isAdjusting === 'function') {
+      if (framePlugin.isAdjusting()) adjust = 'exit'
+      else if (selection.length === 1 && framePlugin.canAdjust(selection[0])) adjust = 'enter'
+    }
 
     // ── 게이팅 (잠금 4단계 규약) ──
     let showClone: boolean
@@ -153,7 +170,12 @@ export default function ObjectActionBar() {
         copyPlugin != null &&
         selection.every((obj) => !copyPlugin.isCloneProtected(obj))
     }
-    if (!showClone && !showDelete) return null
+    if (adjust === 'exit') {
+      // adjust 중엔 사진만 다룬다 — 복제·삭제는 숨기고 「완료」만
+      showClone = false
+      showDelete = false
+    }
+    if (!showClone && !showDelete && !adjust) return null
 
     // ── 위치: 선택(단일/ActiveSelection) 경계 상단 중앙 → 컨테이너 좌표로 변환 + clamp ──
     const active = canvas.getActiveObject?.() ?? selection[0]
@@ -180,7 +202,7 @@ export default function ObjectActionBar() {
     const rawY = offsetY + rect.top - BAR_GAP_PX
     const { x, y } = clampBarPosition(rawX, rawY, containerW, containerH, estBarWidth, estBarHeight)
 
-    return { x: Math.round(x), y: Math.round(y), showClone, showDelete }
+    return { x: Math.round(x), y: Math.round(y), showClone, showDelete, adjust }
   }, [canvas, editMode, getPlugin, estBarWidth, estBarHeight])
 
   useEffect(() => {
@@ -207,7 +229,8 @@ export default function ObjectActionBar() {
           prev.x === next.x &&
           prev.y === next.y &&
           prev.showClone === next.showClone &&
-          prev.showDelete === next.showDelete
+          prev.showDelete === next.showDelete &&
+          prev.adjust === next.adjust
         ) {
           return prev
         }
@@ -250,6 +273,14 @@ export default function ObjectActionBar() {
     getPlugin<CopyPlugin>('CopyPlugin')?.clone()
   }, [getPlugin])
 
+  const handleAdjust = useCallback(() => {
+    const framePlugin = getPlugin<FrameInteractionPlugin>('FrameInteractionPlugin')
+    if (!framePlugin || !canvas) return
+    if (framePlugin.isAdjusting()) framePlugin.exitAdjust()
+    else framePlugin.enterAdjust(canvas.getActiveObject?.() ?? null)
+    // 진입·종료가 선택을 바꾸면 selection·after:render 구독이 바를 다시 계산한다
+  }, [getPlugin, canvas])
+
   const handleDelete = useCallback(() => {
     // 기존 경로 재사용: 삭제 확인 모달 → ObjectPlugin.del() (삭제잠금·fillImage 가드 내장)
     requestDeleteSelection()
@@ -270,6 +301,29 @@ export default function ObjectActionBar() {
         className="absolute pointer-events-auto flex items-center gap-1 rounded-lg bg-editor-panel border border-editor-border shadow-md p-1"
         style={{ left: bar.x, top: bar.y, transform: 'translate(-50%, -100%)' }}
       >
+        {bar.adjust === 'enter' && (
+          <button
+            type="button"
+            aria-label="사진 맞춤"
+            title="틀 안 사진 위치·크기 맞추기"
+            onClick={handleAdjust}
+            className={`${buttonClass} gap-1 !w-auto px-2 text-xs font-medium`}
+          >
+            <Move className={isCoarse ? 'h-5 w-5' : 'h-4 w-4'} />
+            <span>사진 맞춤</span>
+          </button>
+        )}
+        {bar.adjust === 'exit' && (
+          <button
+            type="button"
+            aria-label="사진 맞춤 완료"
+            onClick={handleAdjust}
+            className={`${buttonClass} gap-1 !w-auto px-2 text-xs font-medium text-editor-accent`}
+          >
+            <Check className={isCoarse ? 'h-5 w-5' : 'h-4 w-4'} />
+            <span>완료</span>
+          </button>
+        )}
         {bar.showClone && (
           <button type="button" aria-label="복제" onClick={handleClone} className={buttonClass}>
             <Copy className={isCoarse ? 'h-5 w-5' : 'h-4 w-4'} />

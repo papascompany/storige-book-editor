@@ -74,6 +74,8 @@ const fakeLockPlugin = {
 
 const requestDeleteSelection = vi.fn()
 
+let fakeFramePlugin: Record<string, unknown> | undefined
+
 function wire(selection: FakeObj[], editMode = false) {
   const canvas = makeFakeCanvas(selection)
   useAppStore.setState({
@@ -83,6 +85,7 @@ function wire(selection: FakeObj[], editMode = false) {
     getPlugin: (name: string) => {
       if (name === 'CopyPlugin') return fakeCopyPlugin
       if (name === 'LockPlugin') return fakeLockPlugin
+      if (name === 'FrameInteractionPlugin') return fakeFramePlugin
       return undefined
     },
   } as never)
@@ -94,6 +97,7 @@ function wire(selection: FakeObj[], editMode = false) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  fakeFramePlugin = undefined
 })
 
 afterEach(() => {
@@ -326,5 +330,62 @@ describe('ObjectActionBar — 액션은 기존 경로 재사용', () => {
     ]) {
       expect(listeners[ev] ?? []).toHaveLength(0)
     }
+  })
+})
+
+// -- ⑤ 사진 맞춤(사진틀 adjust) — 터치 기기의 유일한 진입로 ------------------------
+
+describe('ObjectActionBar — 사진틀 「사진 맞춤」', () => {
+  function makeFramePlugin(filledIds: string[], adjusting = false) {
+    const state = { adjusting }
+    return {
+      canAdjust: (o?: FakeObj | null) => !!o?.id && filledIds.includes(o.id),
+      isAdjusting: () => state.adjusting,
+      enterAdjust: vi.fn(() => {
+        state.adjusting = true
+        return true
+      }),
+      exitAdjust: vi.fn(() => {
+        state.adjusting = false
+      }),
+    }
+  }
+
+  it('사진이 채워진 틀 단일 선택 → 사진 맞춤 노출, 누르면 enterAdjust(선택 객체)', () => {
+    const frame = makeObj({ id: 'frame-1' })
+    const fp = makeFramePlugin(['frame-1'])
+    fakeFramePlugin = fp
+    wire([frame])
+    render(<ObjectActionBar />)
+    fireEvent.click(screen.getByLabelText('사진 맞춤'))
+    expect(fp.enterAdjust).toHaveBeenCalledWith(frame)
+  })
+
+  it('이동 잠금 틀(복제·삭제 숨김)이어도 사진 맞춤만으로 바 표시', () => {
+    fakeFramePlugin = makeFramePlugin(['frame-1'])
+    wire([makeObj({ id: 'frame-1', movable: false, deleteable: false })])
+    render(<ObjectActionBar />)
+    expect(barQuery()).toBeInTheDocument()
+    expect(screen.getByLabelText('사진 맞춤')).toBeInTheDocument()
+    expect(screen.queryByLabelText('복제')).toBeNull()
+    expect(screen.queryByLabelText('삭제')).toBeNull()
+  })
+
+  it('빈 틀·일반 객체·다중 선택에는 사진 맞춤 없음', () => {
+    fakeFramePlugin = makeFramePlugin(['frame-1'])
+    wire([makeObj({ id: 'frame-1' }), makeObj({ id: 'obj-2' })])
+    render(<ObjectActionBar />)
+    expect(screen.queryByLabelText('사진 맞춤')).toBeNull()
+  })
+
+  it('adjust 중 → 「완료」만 노출, 누르면 exitAdjust', () => {
+    const fp = makeFramePlugin(['frame-1'], true)
+    fakeFramePlugin = fp
+    wire([makeObj({ id: 'photo-1' })])
+    render(<ObjectActionBar />)
+    expect(screen.queryByLabelText('복제')).toBeNull()
+    expect(screen.queryByLabelText('삭제')).toBeNull()
+    fireEvent.click(screen.getByLabelText('사진 맞춤 완료'))
+    expect(fp.exitAdjust).toHaveBeenCalled()
   })
 })
