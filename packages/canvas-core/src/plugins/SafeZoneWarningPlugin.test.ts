@@ -291,6 +291,17 @@ describe('SafeZoneWarningPlugin — ④ 제외/inert', () => {
     expect(editor.emit).not.toHaveBeenCalled()
   })
 
+  it('틀 안 사진(fillImage+parentLayerId)은 틀 밖으로 나가도 경고하지 않고, 틀 없는 사진은 경고한다(2026-12-10)', () => {
+    const { cut, safe } = makeBorders()
+    const framed = makeObj({ id: 'fp', left: 5, top: 100, width: 50, height: 50, extensionType: 'fillImage', parentLayerId: 'f1' })
+    const loose = makeObj({ id: 'lp', left: 5, top: 100, width: 50, height: 50, extensionType: 'fillImage' })
+    const { canvas, editor } = setup([cut, safe, framed, loose])
+    fireMoving(canvas, framed)
+    expect(editor.emit).not.toHaveBeenCalled()
+    fireMoving(canvas, loose)
+    expect(editor.emit).toHaveBeenCalledTimes(1)
+  })
+
   it('지면(재단선) 밖에 통째로 파킹된 객체는 경고하지 않는다', () => {
     const { cut, safe } = makeBorders()
     const parked = makeObj({ id: 'park', left: 1500, top: 100, width: 50, height: 50 })

@@ -131,6 +131,8 @@ class SafeZoneWarningPlugin extends PluginBase {
     if (obj.type === 'GuideLine') return true
     // 보호객체(위치고정)는 사용자 조작으로 침범할 수 없음 — 경고 제외
     if (o.movable === false) return true
+    // 틀 안 사진은 틀 모양으로 잘려 보인다 — 틀 밖으로 나간 부분은 인쇄되지 않으므로 경고 제외(2026-12-10)
+    if (o.extensionType === 'fillImage' && (obj as fabric.Object & { parentLayerId?: string }).parentLayerId) return true
     return false
   }
 
