@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Trash2 as Trash, AlertTriangle as Warning, X } from 'lucide-react'
 import { useAppStore } from '@/stores/useAppStore'
 
@@ -14,8 +14,33 @@ import { useAppStore } from '@/stores/useAppStore'
  *
  * App 루트에 1회 마운트. 비캔버스 라우트/미선택 시 가드로 no-op.
  */
+/**
+ * 한 화면에 하나만 동작한다(2026-12-10). App(라우트 공통)과 EmbeddedEditor(임베드 엔트리)가 각각 마운트해
+ * /embed 라우트에서 같은 확인 창이 두 개 뜨던 문제 — 먼저 마운트된 인스턴스만 창·단축키를 맡고, 그것이 내려가면 다음이 맡는다.
+ */
+const instances: symbol[] = []
+const listeners = new Set<() => void>()
+function useIsActiveInstance(): boolean {
+  const [me] = useState(() => Symbol('ObjectDeleteConfirm'))
+  const [, force] = useState(0)
+  useEffect(() => {
+    instances.push(me)
+    const notify = () => force((n) => n + 1)
+    listeners.add(notify)
+    listeners.forEach((l) => l())
+    return () => {
+      const i = instances.indexOf(me)
+      if (i >= 0) instances.splice(i, 1)
+      listeners.delete(notify)
+      listeners.forEach((l) => l())
+    }
+  }, [me])
+  return instances[0] === me
+}
+
 export function ObjectDeleteConfirm() {
-  const open = useAppStore((s) => s.deleteConfirmOpen)
+  const active = useIsActiveInstance()
+  const open = useAppStore((s) => s.deleteConfirmOpen) && active
   const count = useAppStore((s) => s.deleteConfirmCount)
   const photoOnly = useAppStore((s) => s.deleteConfirmPhotoOnly)
   const requestDeleteSelection = useAppStore((s) => s.requestDeleteSelection)
@@ -24,6 +49,7 @@ export function ObjectDeleteConfirm() {
 
   // DEL/Backspace 캡처단계 인터셉터 (canvas-core hotkeys-js 보다 먼저 실행)
   useEffect(() => {
+    if (!active) return
     const onKeyDownCapture = (e: KeyboardEvent) => {
       if (e.key !== 'Delete' && e.key !== 'Backspace') return
 
@@ -66,7 +92,7 @@ export function ObjectDeleteConfirm() {
     // capture=true: hotkeys-js(document bubble)보다 먼저 실행되어 가로챌 수 있다.
     document.addEventListener('keydown', onKeyDownCapture, true)
     return () => document.removeEventListener('keydown', onKeyDownCapture, true)
-  }, [requestDeleteSelection])
+  }, [requestDeleteSelection, active])
 
   // 모달 오픈 시 컨텍스트 메뉴 강제 닫기.
   // 포인터 경유 오픈은 canvas-core 의 document pointerdown 해제가 선처리하지만,

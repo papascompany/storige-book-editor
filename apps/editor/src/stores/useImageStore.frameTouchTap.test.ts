@@ -128,6 +128,8 @@ describe('사진틀 터치 탭', () => {
       expect(f.lockRotation).toBe(true)
       expect(f.hasControls).toBe(false)
       expect(f.__keepFrame).toBe(true)
+      // 위치 고정이지만 잠금은 아님 — LockPlugin 이 선택을 풀지 않게(2026-12-10)
+      expect(f.movable).toBe(false)
     })
 
     it('템플릿 편집(editMode)·사진인화가 아닌 세트에는 걸지 않는다', () => {

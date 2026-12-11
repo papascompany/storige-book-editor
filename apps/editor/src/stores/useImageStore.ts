@@ -78,6 +78,10 @@ export async function prepareMobileUploadFile(file: File): Promise<File | null> 
  */
 export function lockPhotoPrintFrame(frame: FabricObject): void {
   frame.set({
+    // movable:false = 「위치 고정이지만 잠금은 아님」(LockPlugin.getLockInfo 규약). 이것 없이 lock* 만 켜면 레거시 잠금으로
+    // 판정돼 LockPlugin.handleSelection 이 틀 선택을 즉시 해제한다 → 「사진 삭제」 확인 뒤 del() 이 지울 대상을 못 찾음
+    // (2026-12-10 운영 결함).
+    movable: false,
     lockMovementX: true,
     lockMovementY: true,
     lockScalingX: true,
