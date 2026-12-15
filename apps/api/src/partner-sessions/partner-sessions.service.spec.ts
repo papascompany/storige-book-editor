@@ -958,6 +958,33 @@ describe('PartnerSessionsService (P2-b 1-call 런처)', () => {
       expect(setPartnerLock).not.toHaveBeenCalled();
     });
 
+    it('런처 아닌 세션(metadata.launch 없음) — 같은 site live 키면 lock/unlock 허용', async () => {
+      findById.mockResolvedValue(makeSession({ metadata: {} }));
+      setPartnerLock.mockResolvedValue(REC);
+      const locked = await service.setLock(siteA(), SESSION_ID, true, '인쇄대기');
+      expect(locked.locked).toBe(true);
+      setPartnerLock.mockResolvedValue(null);
+      const unlocked = await service.setLock(siteA(), SESSION_ID, false);
+      expect(unlocked.locked).toBe(false);
+      expect(setPartnerLock).toHaveBeenCalledTimes(2);
+    });
+
+    it('런처 아닌 세션 — test 키·타 site·NULL site 는 여전히 404, 잠금 미호출', async () => {
+      findById.mockResolvedValue(makeSession({ metadata: {} }));
+      await expectV1(service.setLock(siteA({ env: 'test' }), SESSION_ID, true), ErrV1.ERR_NOT_FOUND, 404);
+      findById.mockResolvedValue(makeSession({ metadata: {}, siteId: SITE_B }));
+      await expectV1(service.setLock(siteA(), SESSION_ID, true), ErrV1.ERR_NOT_FOUND, 404);
+      findById.mockResolvedValue(makeSession({ metadata: null, siteId: null }));
+      await expectV1(service.setLock(siteA(), SESSION_ID, false), ErrV1.ERR_NOT_FOUND, 404);
+      expect(setPartnerLock).not.toHaveBeenCalled();
+    });
+
+    it('런처 아닌 세션 허용은 lock 한정 — deliverables·synthesize 는 종전대로 404', async () => {
+      findById.mockResolvedValue(makeSession({ metadata: {} }));
+      await expectV1(service.getDeliverables(siteA(), SESSION_ID), ErrV1.ERR_NOT_FOUND, 404);
+      await expectV1(service.synthesize(siteA(), SESSION_ID), ErrV1.ERR_NOT_FOUND, 404);
+    });
+
     it('deliverables 에 locked/lockedAt 노출', async () => {
       findById.mockResolvedValue(makeSession());
       const open = await service.getDeliverables(siteA(), SESSION_ID);

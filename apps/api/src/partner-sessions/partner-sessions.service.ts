@@ -76,6 +76,7 @@ type SessionMetadata = Record<string, unknown> & {
  *  ① 킬스위치 PARTNER_SESSION_LAUNCH_ENABLED(미설정 ON) off → 503 ERR_SERVICE_UNAVAILABLE
  *  ② 호출자 = 사이트 editor 키만(role 'editor') → 아니면 403 ERR_FORBIDDEN
  *  ③ 스코프: 세션 siteId = 호출 사이트(NULL 거부) AND metadata.launch.env = 호출 키 env → 아니면 404 ERR_NOT_FOUND
+ *     (예외: lock/unlock 은 launch 표시 없는 세션도 같은 사이트 live 키면 허용 — findSessionForSite allowUnlaunched)
  *     (존재 은닉 — books.service 의 site+env 스코프와 같은 시맨틱. test 키로 만든 세션은 live 키에 보이지 않는다)
  */
 @Injectable()
@@ -124,8 +125,18 @@ export class PartnerSessionsService {
     );
   }
 
-  /** 세션 단건 — 자기 site(NULL 거부) + launch.env 스코프. 없음/타 site/타 env = 404 ERR_NOT_FOUND */
-  private async findSessionForSite(site: CurrentSitePayload, sessionId: string): Promise<EditSessionEntity> {
+  /**
+   * 세션 단건 — 자기 site(NULL 거부) + launch.env 스코프. 없음/타 site/타 env = 404 ERR_NOT_FOUND
+   *
+   * `allowUnlaunched` (lock/unlock 전용, 2026-12-15): 런처가 아닌 경로(shop-session 등)로 만든 세션은
+   * metadata.launch 가 없어 env 를 알 수 없다. 이런 세션은 같은 site 의 live 키에 한해 허용한다
+   * (test 키는 여전히 404 — 운영 세션을 시험 키로 잠그지 못하게). launch 표시가 있는 세션은 종전대로 env 일치 요구.
+   */
+  private async findSessionForSite(
+    site: CurrentSitePayload,
+    sessionId: string,
+    opts: { allowUnlaunched?: boolean } = {},
+  ): Promise<EditSessionEntity> {
     let session: EditSessionEntity;
     try {
       session = await this.editSessionsService.findById(sessionId);
@@ -133,8 +144,16 @@ export class PartnerSessionsService {
       if (e instanceof NotFoundException) throw this.notFound(sessionId);
       throw e;
     }
-    const launchEnv = this.metadataOf(session).launch?.env;
-    if (!session.siteId || session.siteId !== site.siteId || launchEnv !== this.resolveEnv(site)) {
+    if (!session.siteId || session.siteId !== site.siteId) {
+      throw this.notFound(sessionId);
+    }
+    const callerEnv = this.resolveEnv(site);
+    const launch = this.metadataOf(session).launch;
+    if (!launch) {
+      if (opts.allowUnlaunched && callerEnv === 'live') return session;
+      throw this.notFound(sessionId);
+    }
+    if (launch.env !== callerEnv) {
       throw this.notFound(sessionId);
     }
     return session;
@@ -442,7 +461,7 @@ export class PartnerSessionsService {
   ): Promise<PartnerSessionLockView> {
     this.assertEnabled();
     this.assertEditorCaller(site);
-    const session = await this.findSessionForSite(site, sessionId);
+    const session = await this.findSessionForSite(site, sessionId, { allowUnlaunched: true });
     const trimmed = typeof reason === 'string' ? reason.trim() : '';
     const record = await this.editSessionsService.setPartnerLock(
       session.id,

@@ -1825,7 +1825,7 @@ curl -X POST https://api.papascompany.co.kr/api/v1/sessions/<session-uuid>/unloc
 
 | 항목 | 내용 |
 |---|---|
-| 대상 | 런처로 만든 자기 사이트·같은 env 세션(그 밖은 `404 ERR_NOT_FOUND`). 사이트 editor 키만 |
+| 대상 | 자기 사이트 세션, 사이트 editor 키만. 런처로 만든 세션은 같은 env 키여야 하고, 런처를 거치지 않은 세션(`shop-session` 등으로 만든 세션)은 live 키로만 잠그고 풀 수 있습니다(2026-12-15 보완). 그 밖은 `404 ERR_NOT_FOUND` |
 | 본문 | `lock`: `{reason?: string}`(200자 이하, 선택). `unlock`: 없음 |
 | 멱등 | 이미 잠긴 세션을 다시 잠그면 처음 잠금 기록(`lockedAt`·`reason`)을 그대로 돌려줍니다. 잠기지 않은 세션 `unlock` 도 그대로 성공 |
 | 편집 상태 | `editing`·`complete` 어느 쪽이든 잠글 수 있습니다. 잠금·해제는 `status`·`revision`·파일을 바꾸지 않습니다 |
