@@ -673,6 +673,17 @@ export async function clickDeleteLastPage(frame: FrameLocator): Promise<void> {
   await button.scrollIntoViewIfNeeded()
   await button.click({ trial: true })
   await button.click({ force: true })
+  // 삭제가 허용되면 공용 확인 창 「페이지 삭제」(PageDeleteConfirm, 2026-12-09~)가 뜬다 → 「삭제」.
+  // 차단(최소 쪽수 등)이면 확인 창 없이 사유 토스트만 뜨므로 짧게 기다린 뒤 그대로 넘어간다.
+  const confirm = frame
+    .getByRole('alertdialog', { name: '페이지 삭제' })
+    .getByRole('button', { name: '삭제', exact: true })
+  try {
+    await confirm.waitFor({ state: 'visible', timeout: 2_000 })
+  } catch {
+    return
+  }
+  await confirm.click()
 }
 
 /** 내지 배수 경고(role=alert). 여러 위치에 렌더될 수 있어 텍스트로 거른다. */
