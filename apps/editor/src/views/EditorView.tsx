@@ -5,6 +5,7 @@ import { useAppStore } from '@/stores/useAppStore'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useUiPrefStore } from '@/stores/useUiPrefStore'
 import { useEditorContents } from '@/hooks/useEditorContents'
+import { looksLikeHeic } from '@/utils/heicConvert'
 import { createCanvas, safeDisposeCanvas, CanvasInitCancelledError } from '@/utils/createCanvas'
 import type { RulerPlugin } from '@storige/canvas-core'
 import ToolBar from '@/components/editor/ToolBar'
@@ -637,7 +638,8 @@ export default function EditorView() {
       dragCounterRef.current = 0
       setDragActive(false)
       const files = Array.from(e.dataTransfer.files || [])
-      const imageFiles = files.filter((f) => f.type.startsWith('image/'))
+      // HEIC 는 OS·브라우저에 따라 type 이 비어 있어 확장자로도 받는다(업로드 때 JPG 로 바뀜)
+      const imageFiles = files.filter((f) => f.type.startsWith('image/') || looksLikeHeic(f))
       if (imageFiles.length === 0) {
         if (files.length > 0) showToast('이미지 파일만 지원됩니다.', 'warning', 3000)
         return

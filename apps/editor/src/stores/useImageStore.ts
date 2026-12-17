@@ -23,7 +23,8 @@ import { requestCutout } from '@/api/cutout'
 import { CUTTING_LINE_CONFIG } from '@/constants/cutting'
 import { showToast } from '@/stores/useToastStore'
 import { parsePhotoExif } from '@/utils/photoAutofill'
-import { prepareTouchUpload, exifSourceOf, MAX_INPUT_BYTES, MOBILE_MAX_FILE_BYTES, type PrepareRejectReason } from '@/utils/mobileImagePrep'
+import { prepareTouchUpload, exifSourceOf, rememberOriginal, MAX_INPUT_BYTES, MAX_LONG_SIDE_PX, MOBILE_MAX_FILE_BYTES, type PrepareRejectReason } from '@/utils/mobileImagePrep'
+import { convertHeicToJpeg, isHeicFile } from '@/utils/heicConvert'
 import { resolveAssetUrl } from '@/utils/resolveAssetUrl'
 import type { UploadedPhotoMeta } from '@/utils/photoPlacement'
 import { collectEmptyFrames } from '@/utils/photoPlacement'
@@ -55,7 +56,24 @@ const TOUCH_ENV = isTouchEnv()
  * 가드가 없으면 12MP 원본이 배경제거 파이프·레티나 캔버스에 직행한다.
  * 축소본의 촬영일·GPS 는 exifSourceOf(file) 로 원본에서 읽는다.
  */
-export async function prepareMobileUploadFile(file: File): Promise<File | null> {
+export async function prepareMobileUploadFile(original: File): Promise<File | null> {
+  let file = original
+  // HEIC/HEIF(아이폰 원본)는 모든 기기에서 업로드 전에 JPG 로 바꾼다(utils/heicConvert)
+  if (await isHeicFile(file)) {
+    if (file.size > MAX_INPUT_BYTES) {
+      const sizeMb = (file.size / 1024 / 1024).toFixed(1)
+      showToast(`사진이 너무 큽니다 (${sizeMb}MB). ${Math.round(MAX_INPUT_BYTES / 1024 / 1024)}MB 이하 사진을 선택해주세요.`, 'error', 5000)
+      return null
+    }
+    showToast('HEIC 사진을 JPG 로 바꾸는 중입니다…', 'info', 2500)
+    const converted = await convertHeicToJpeg(file, TOUCH_ENV ? { maxLongSide: MAX_LONG_SIDE_PX } : {})
+    if (!converted) {
+      showToast('이 HEIC 사진을 열 수 없습니다. 사진을 JPG 로 저장한 뒤 다시 선택해주세요.', 'error', 5000)
+      return null
+    }
+    rememberOriginal(converted, file)
+    file = converted
+  }
   if (!TOUCH_ENV) return file
   const r = await prepareTouchUpload(file)
   if (r.ok === true) return r.file

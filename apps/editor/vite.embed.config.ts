@@ -88,6 +88,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      // IIFE 는 동적 import 를 인라인하므로 libheif 디코더(약 3MB)가 번들에 그대로 실린다 → 대체 모듈(utils/heicConvert 참조)
+      'heic-to/csp': path.resolve(__dirname, './src/utils/heicDecoderStub.ts'),
     },
   },
   define: {

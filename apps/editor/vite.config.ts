@@ -246,6 +246,10 @@ export default defineConfig(({ mode, command }) => {
                 if (id.includes('/paper@') || id.includes('/node_modules/paper/')) {
                   return 'vendor-paper'
                 }
+                // HEIC 디코더(libheif, 약 3MB) — HEIC 를 고르고 브라우저가 직접 못 열 때만 dynamic import(utils/heicConvert).
+                if (id.includes('/heic-to@') || id.includes('/node_modules/heic-to/')) {
+                  return 'vendor-heic'
+                }
                 // UI components (radix, etc)
                 if (id.includes('@radix-ui') || id.includes('@phosphor-icons')) {
                   return 'vendor-ui'

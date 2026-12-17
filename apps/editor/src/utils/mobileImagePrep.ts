@@ -34,6 +34,12 @@ export function exifSourceOf(file: File): File {
   return originalByPrepared.get(file) ?? file
 }
 
+/** 변환본(prepared)의 EXIF 원본을 기록한다 — 이미 변환본에서 나온 파일이면 맨 처음 원본을 잇는다(HEIC→JPG→축소) */
+export function rememberOriginal(prepared: File, original: File): void {
+  if (prepared === original) return
+  originalByPrepared.set(prepared, exifSourceOf(original))
+}
+
 export function isResizableImage(file: File): boolean {
   const type = (file.type || '').toLowerCase()
   if (type) return RESIZABLE_TYPES.has(type)
@@ -150,7 +156,7 @@ export async function prepareTouchUpload(file: File, codec: ImageCodec = browser
       type: outType,
       lastModified: file.lastModified,
     })
-    originalByPrepared.set(out, file)
+    rememberOriginal(out, file)
     return { ok: true, file: out, resized: true }
   } catch {
     return { ok: false, reason: 'decode-failed' }
