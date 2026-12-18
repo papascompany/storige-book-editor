@@ -36,9 +36,20 @@ describe('FilesService (Phase 0 safety net)', () => {
     where: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
     orderBy: jest.fn().mockReturnThis(),
+    addOrderBy: jest.fn().mockReturnThis(),
+    skip: jest.fn().mockReturnThis(),
     take: jest.fn().mockReturnThis(),
     getMany: jest.fn().mockResolvedValue([]),
   };
+  /** 편집 데이터 스캔(manager.query) — 테이블 이름 → 그 테이블의 행 */
+  let editorRows: Record<string, Array<Record<string, unknown>>> = {};
+  const managerQuery = jest.fn(async (sql: string, params?: unknown[]) => {
+    // 편집 데이터 스캔만 흉내 낸다 — 그 밖의 raw 쿼리(보관기간 사이트 조회 등)는 빈 결과(종전 'manager 없음'과 같은 보호 없음)
+    if (!Array.isArray(params) || !sql.includes('WHERE id > ? ORDER BY id ASC')) return [];
+    const table = /FROM (\w+)/.exec(sql)?.[1] ?? '';
+    const after = String(params[0]);
+    return (editorRows[table] ?? []).filter((r) => String(r.id) > after).slice(0, Number(params[1]));
+  });
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -52,6 +63,7 @@ describe('FilesService (Phase 0 safety net)', () => {
             update: jest.fn(),
             restore: jest.fn(),
             createQueryBuilder: jest.fn().mockReturnValue(mockQueryBuilder),
+            manager: { query: managerQuery },
           },
         },
         {
@@ -238,6 +250,70 @@ describe('FilesService (Phase 0 safety net)', () => {
       expect(clause).toContain('s.cover_file_id = f.id');
       expect(clause).toContain('s.content_file_id = f.id');
       expect(clause).toContain('s.content_pdf_file_id = f.id');
+    });
+  });
+
+  describe('findOrphanCandidates — 편집 데이터 안의 URL 참조(편집기 사진)', () => {
+    const file = (id: string, fileName: string) => ({ id, fileName }) as FileEntity;
+    beforeEach(() => {
+      editorRows = {};
+      managerQuery.mockClear();
+      mockQueryBuilder.getMany.mockReset();
+    });
+
+    it('canvasData 가 /storage/uploads/<이름> 으로 쓰는 사진은 후보에서 빠진다 — 삭제 세션·버전·템플릿 포함', async () => {
+      editorRows = {
+        file_edit_sessions: [
+          { id: 'a', c0: '{"src":"https://api.example/storage/uploads/aaaa1111-photo.jpg?v=2"}', c1: null },
+        ],
+        file_edit_session_versions: [{ id: 'v', c0: [{ objects: [{ src: '/storage/uploads/bbbb2222-photo.png' }] }] }],
+        templates: [{ id: 't', c0: '"/storage/uploads/cccc3333-bg.webp"' }],
+      };
+      mockQueryBuilder.getMany.mockResolvedValueOnce([
+        file('1', 'aaaa1111-photo.jpg'),
+        file('2', 'bbbb2222-photo.png'),
+        file('3', 'cccc3333-bg.webp'),
+        file('4', 'dddd4444-orphan.jpg'),
+      ]);
+      const out = await service.findOrphanCandidates(24, 30, 200);
+      expect(out.map((f) => f.id)).toEqual(['4']);
+      // 다섯 테이블을 id 순으로 나눠 읽는다(삭제 여부 조건 없음)
+      const tables = managerQuery.mock.calls.map((c) => /FROM (\w+)/.exec(String(c[0]))?.[1]);
+      expect(new Set(tables)).toEqual(
+        new Set(['file_edit_sessions', 'file_edit_session_versions', 'edit_sessions', 'edit_session_versions', 'templates']),
+      );
+      for (const [sql] of managerQuery.mock.calls) {
+        expect(String(sql)).toContain('WHERE id > ? ORDER BY id ASC LIMIT ?');
+        expect(String(sql)).not.toMatch(/deleted_at/);
+      }
+    });
+
+    it('판정할 수 없는 이름(점 없음·8자 미만·허용 밖 글자)은 남긴다', async () => {
+      mockQueryBuilder.getMany.mockResolvedValueOnce([
+        file('1', 'noextension1234'),
+        file('2', 'a.jpg'),
+        file('3', '한글이름사진파일.jpg'),
+        file('4', 'eeee5555-orphan.jpg'),
+      ]);
+      const out = await service.findOrphanCandidates(24, 30, 200);
+      expect(out.map((f) => f.id)).toEqual(['4']);
+    });
+
+    it('앞 페이지가 전부 참조 파일이면 다음 페이지를 이어 본다(배치를 막지 않게)', async () => {
+      editorRows = { file_edit_sessions: [{ id: 'a', c0: 'x/storage/uploads/ffff0001-a.jpg x/storage/uploads/ffff0002-b.jpg', c1: null }] };
+      mockQueryBuilder.getMany
+        .mockResolvedValueOnce([file('1', 'ffff0001-a.jpg'), file('2', 'ffff0002-b.jpg')])
+        .mockResolvedValueOnce([file('3', 'ffff0003-c.jpg')]);
+      const out = await service.findOrphanCandidates(24, 30, 2);
+      expect(out.map((f) => f.id)).toEqual(['3']);
+      expect(mockQueryBuilder.skip).toHaveBeenNthCalledWith(1, 0);
+      expect(mockQueryBuilder.skip).toHaveBeenNthCalledWith(2, 2);
+    });
+
+    it('SQL 후보가 없으면 편집 데이터를 읽지 않는다', async () => {
+      mockQueryBuilder.getMany.mockResolvedValueOnce([]);
+      expect(await service.findOrphanCandidates(24, 30, 200)).toEqual([]);
+      expect(managerQuery).not.toHaveBeenCalled();
     });
   });
 

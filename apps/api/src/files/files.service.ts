@@ -27,6 +27,14 @@ import {
   buildEditRetentionCutoffs,
 } from '../staff-edit-data/edit-retention';
 
+import {
+  EDITOR_DATA_PAGE_ROWS,
+  EDITOR_DATA_SOURCES,
+  ORPHAN_CANDIDATE_MAX_PAGES,
+  collectFileNameTokens,
+  isReferencedByEditorData,
+} from './editor-data-references';
+
 // 셸을 거치지 않는 execFile — 인자가 그대로 argv 로 전달돼 메타문자 해석/인젝션 불가.
 const execFileAsync = promisify(execFile);
 
@@ -721,6 +729,62 @@ export class FilesService {
     readyGraceDays: number,
     limit = 200,
   ): Promise<FileEntity[]> {
+    // (7) 편집 데이터 안의 URL 참조 — SQL 로 후보마다 LIKE 를 돌리면 큰 JSON(버전 스냅샷 등)을 후보 수만큼
+    //     다시 읽는다. 그래서 SQL 후보를 먼저 뽑고, 편집 데이터는 한 번만 훑는다.
+    //     참조된 후보를 빼면 배치가 비므로 다음 페이지를 이어서 본다(앞쪽 참조 파일이 뒤를 막지 않게).
+    const picked: FileEntity[] = [];
+    let referenced: Set<string> | null = null;
+    for (let page = 0; page < ORPHAN_CANDIDATE_MAX_PAGES && picked.length < limit; page++) {
+      const rows = await this.queryOrphanCandidates(
+        pendingFailedGraceHours,
+        readyGraceDays,
+        limit,
+        page * limit,
+      );
+      if (!rows.length) break;
+      referenced ??= await this.collectEditorReferencedNames();
+      for (const f of rows) {
+        if (picked.length >= limit) break;
+        if (isReferencedByEditorData(f.fileName, referenced)) continue;
+        picked.push(f);
+      }
+      if (rows.length < limit) break;
+    }
+    return picked;
+  }
+
+  /**
+   * 편집 데이터(세션·버전·구 편집기·템플릿)에 등장하는 파일 이름 집합.
+   * 편집기 사진(POST /storage/upload-public)은 세션 열·잡과 연결되지 않고 canvasData 안의
+   * `/storage/uploads/<file_name>` URL 로만 쓰인다 — 이 집합에 있으면 고아가 아니다.
+   * 삭제된 세션도 본다(고객 삭제분은 기한 없이 보관·복구된다). 행을 몇 개씩 나눠 읽어 메모리를 묶는다.
+   */
+  private async collectEditorReferencedNames(): Promise<Set<string>> {
+    const names = new Set<string>();
+    for (const src of EDITOR_DATA_SOURCES) {
+      let after = '';
+      for (;;) {
+        const rows: Array<Record<string, unknown>> = await this.fileRepository.manager.query(
+          `SELECT id AS id, ${src.columns.map((c, i) => `${c} AS c${i}`).join(', ')} FROM ${src.table} WHERE id > ? ORDER BY id ASC LIMIT ?`,
+          [after, EDITOR_DATA_PAGE_ROWS],
+        );
+        if (!rows.length) break;
+        for (const row of rows) {
+          src.columns.forEach((_, i) => collectFileNameTokens(row[`c${i}`], names));
+        }
+        after = String(rows[rows.length - 1].id);
+        if (rows.length < EDITOR_DATA_PAGE_ROWS) break;
+      }
+    }
+    return names;
+  }
+
+  private async queryOrphanCandidates(
+    pendingFailedGraceHours: number,
+    readyGraceDays: number,
+    limit: number,
+    offset: number,
+  ): Promise<FileEntity[]> {
     const now = Date.now();
     const pfCutoff = new Date(now - pendingFailedGraceHours * 60 * 60 * 1000);
     const readyCutoff = new Date(now - readyGraceDays * 24 * 60 * 60 * 1000);
@@ -832,6 +896,8 @@ export class FilesService {
          )`,
       )
       .orderBy('f.created_at', 'ASC')
+      .addOrderBy('f.id', 'ASC')
+      .skip(offset)
       .take(limit);
 
     return qb.getMany();
