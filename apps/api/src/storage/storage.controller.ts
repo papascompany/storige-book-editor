@@ -26,6 +26,8 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Public } from '../auth/decorators/public.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { OptionalShopJwtGuard } from '../auth/guards/optional-shop-jwt.guard';
 import { UserRole } from '@storige/types';
 import * as fs from 'fs';
 
@@ -72,6 +74,34 @@ const multerOptionsPublic = {
     }
   },
 };
+
+/**
+ * 공개 업로드의 소유 스탬프 근거 — OptionalShopJwtGuard 가 **서명 검증**한 토큰만 쓴다.
+ *  - shop-session: 사이트 + 회원 번호(sub, 양의 정수일 때만)
+ *  - 운영자 액세스 토큰: 사이트만(대리 회원 번호는 이 가드가 DB 를 보지 않아 알 수 없다)
+ *  - 그 밖(토큰 없음·위조·만료·admin JWT): 스탬프 없음 = 종전과 같은 NULL
+ * 요청 본문·쿼리 값은 근거로 쓰지 않는다.
+ */
+interface PublicUploadCaller {
+  source?: unknown;
+  siteId?: unknown;
+  userId?: unknown;
+}
+
+export function publicUploadOwner(user: PublicUploadCaller | null | undefined): {
+  siteId: string | null;
+  memberSeqno: number | null;
+} {
+  const siteId = typeof user?.siteId === 'string' && user.siteId.length > 0 ? user.siteId : null;
+  if (!siteId || (user?.source !== 'shop' && user?.source !== 'partner_operator')) {
+    return { siteId: null, memberSeqno: null };
+  }
+  if (user.source !== 'shop' || typeof user.userId !== 'string' || !/^[1-9][0-9]{0,15}$/.test(user.userId)) {
+    return { siteId, memberSeqno: null };
+  }
+  const n = Number(user.userId);
+  return { siteId, memberSeqno: Number.isSafeInteger(n) ? n : null };
+}
 
 @ApiTags('Storage')
 @ApiBearerAuth()
@@ -125,10 +155,14 @@ export class StorageController {
    * - category 강제: `uploads` (운영 nginx 가 /storage/uploads/* 서빙).
    * - 응답 URL 은 `/storage/uploads/<filename>` 형식 (`/files/` 접두사 없음 — 커밋 d0f364d 정합).
    *
+   * - 소유 스탬프(2026-12-18): 서명 검증된 shop-session·운영자 토큰이 있으면 사이트(와 회원)를
+   *   files 행에 기록한다. 토큰이 없거나 검증에 실패하면 종전처럼 NULL — 인증을 요구하지 않는다.
+   *
    * 기존 `POST /storage/upload` (ADMIN/MANAGER 전용) 는 그대로 유지.
    */
   @Post('upload-public')
   @Public()
+  @UseGuards(OptionalShopJwtGuard)
   // 비인증 업로드 디스크 고갈 방어 — IP 당 분당 20회.
   // 고객 플로우는 1회 1파일(이미지/PDF 첨부) 수동 업로드라 일반 사용 영향 없음.
   @Throttle({ default: { limit: 20, ttl: 60000 } })
@@ -149,6 +183,7 @@ export class StorageController {
   @ApiResponse({ status: 415, description: 'Unsupported file type' })
   async uploadFilePublic(
     @UploadedFile() file: Express.Multer.File,
+    @CurrentUser() user?: PublicUploadCaller,
   ) {
     if (!file) {
       throw new BadRequestException('No file provided');
@@ -167,7 +202,8 @@ export class StorageController {
         : FileType.OTHER,
       mimeType: file.mimetype,
       originalName: file.originalname,
-      siteId: null, // 게스트 공개 업로드 — 테넌트 미상 (기존 게스트 파일 규약과 동일)
+      // 검증된 토큰이 없으면 NULL(게스트 공개 업로드 — 테넌트 미상, 종전 규약)
+      ...publicUploadOwner(user),
     });
 
     return { ...saved, id: record.id };
