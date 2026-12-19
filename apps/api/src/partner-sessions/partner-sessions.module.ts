@@ -1,4 +1,10 @@
 import { Module, forwardRef } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { FileEntity } from '../files/entities/file.entity';
+import { FilesModule } from '../files/files.module';
+import { StaffEditDataModule } from '../staff-edit-data/staff-edit-data.module';
+import { PartnerSessionPurgeEntity } from './entities/partner-session-purge.entity';
+import { PartnerSessionPurgeService } from './partner-session-purge.service';
 import { PartnerApiModule } from '../partner-api/partner-api.module';
 import { EditSessionsModule } from '../edit-sessions/edit-sessions.module';
 import { AuthModule } from '../auth/auth.module';
@@ -16,7 +22,8 @@ import { PartnerSessionsService } from './partner-sessions.service';
  * - AuthModule: 편집기 shop 세션 JWT 발급(AuthService export). 쿠키 미설정.
  * - TemplatesModule: 템플릿셋 hybrid 스코프·pdfOutputMode·productProfile 조회.
  * - WorkerJobsModule: 완료 잡 산출물 서명 URL(issueOutputUrls). books ↔ worker-jobs 순환 → forwardRef.
- * 신규 엔티티·테이블 없음(기존 file_edit_sessions.metadata · worker_jobs.options 에 additive 키만).
+ * 런처는 신규 엔티티·테이블 없음(기존 file_edit_sessions.metadata · worker_jobs.options 에 additive 키만).
+ * 세션 즉시 파기(2026-12-19): partner_session_purges 기록 + StaffEditDataModule 의 공용 파기 함수 + FilesModule.
  */
 @Module({
   imports: [
@@ -25,8 +32,11 @@ import { PartnerSessionsService } from './partner-sessions.service';
     AuthModule,
     TemplatesModule,
     forwardRef(() => WorkerJobsModule),
+    TypeOrmModule.forFeature([PartnerSessionPurgeEntity, FileEntity]),
+    FilesModule,
+    StaffEditDataModule,
   ],
   controllers: [PartnerSessionsController],
-  providers: [PartnerSessionsService],
+  providers: [PartnerSessionsService, PartnerSessionPurgeService],
 })
 export class PartnerSessionsModule {}

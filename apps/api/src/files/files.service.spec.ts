@@ -7,6 +7,9 @@ import { FilesService } from './files.service';
 import { FileEntity, FileType } from './entities/file.entity';
 import { ObjectStorageService } from '../storage/object-storage.service';
 import { FILE_UPLOAD_MAX_BYTES } from './files.constants';
+import { promises as fsp } from 'fs';
+import * as os from 'os';
+import * as nodePath from 'path';
 
 /**
  * Phase 0 안전판 회귀 스펙 (2026-07-03) — files 모듈 첫 스펙.
@@ -444,5 +447,36 @@ describe('FilesService (Phase 0 safety net)', () => {
       expect(save).toHaveBeenCalledTimes(1);
       expect(saved.fileSize).toBe(FILE_UPLOAD_MAX_BYTES);
     });
+  });
+});
+
+describe('FilesService.unlinkDerivedThumbnails — 파생 썸네일 삭제', () => {
+  let dir: string;
+  let service: FilesService;
+
+  beforeEach(async () => {
+    dir = await fsp.mkdtemp(nodePath.join(os.tmpdir(), 'thumbs-'));
+    service = Object.create(FilesService.prototype) as FilesService;
+    (service as unknown as { thumbnailPath: string }).thumbnailPath = dir;
+  });
+  afterEach(async () => {
+    await fsp.rm(dir, { recursive: true, force: true });
+  });
+
+  it('같은 이름의 _p<n>_w<n>.png 만 지우고 다른 파일은 남긴다', async () => {
+    const base = 'aaaa1111-2222-photo';
+    const mine = [`${base}_p1_w200.png`, `${base}_p12_w800.png`];
+    const keep = [`${base}_p1_w200.jpg`, `${base}x_p1_w200.png`, `other_p1_w200.png`, `${base}_p1.png`];
+    for (const n of [...mine, ...keep]) await fsp.writeFile(nodePath.join(dir, n), '');
+
+    await expect(service.unlinkDerivedThumbnails(`${base}.pdf`)).resolves.toBe(2);
+    expect((await fsp.readdir(dir)).sort()).toEqual([...keep].sort());
+  });
+
+  it('짧거나 경로 문자가 섞인 이름·폴더 없음은 0 (예외 없음)', async () => {
+    await expect(service.unlinkDerivedThumbnails('../x.png')).resolves.toBe(0);
+    await expect(service.unlinkDerivedThumbnails(null)).resolves.toBe(0);
+    (service as unknown as { thumbnailPath: string }).thumbnailPath = nodePath.join(dir, 'missing');
+    await expect(service.unlinkDerivedThumbnails('aaaa1111-photo.jpg')).resolves.toBe(0);
   });
 });

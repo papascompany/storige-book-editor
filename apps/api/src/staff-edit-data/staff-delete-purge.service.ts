@@ -27,9 +27,30 @@ export interface StaffPurgeSessionResult {
   purged: boolean;
   jobs: number;
   versions: number;
+  /** 지운 세션 열·잡 파일 수(사진 제외) */
   files: number;
+  /** 지운 사진 수(extraFileIds 중) */
+  photos: number;
+  /** 지운 파생 썸네일 파일 수 */
+  thumbnails: number;
   sharedFilesKept: number;
+  /** 행은 지웠지만 저장소 객체 삭제에 실패한 파일 id — 호출부가 재시도 대상으로 남긴다 */
+  failedFileIds: string[];
 }
+
+/** 세션 파기 공통 옵션 */
+export interface SessionPurgeOptions {
+  /** 'due' = purge_after 가 지난 관리자 삭제분만(크론). 'immediate' = 삭제 여부와 상관없이 지금 */
+  mode: 'due' | 'immediate';
+  /** 세션 열·잡 밖에서 찾은 파일(편집기 사진) — 열·잡 파일과 같은 공유 판정을 한 번 더 거친다 */
+  extraFileIds?: string[];
+  /** 세션 행을 잠근 직후, 지우기 전에 부른다. 던지면 트랜잭션 전체가 되돌아간다 */
+  guard?: (em: EntityManager, sessionId: string, jobRows: IdRow[]) => Promise<void>;
+  /** 행을 지운 뒤 같은 트랜잭션에서 부른다(삭제 기록 INSERT 용) */
+  onRowsDeleted?: (em: EntityManager, result: StaffPurgeSessionResult, fileIds: string[]) => Promise<void>;
+}
+
+export type { IdRow as SessionPurgeRow };
 
 /**
  * 관리자 삭제 영구 삭제 (2026-11-25).
@@ -103,31 +124,59 @@ export class StaffDeletePurgeService {
   }
 
   async purgeSession(sessionId: string): Promise<StaffPurgeSessionResult> {
+    const result = await this.purgeSessionWith(sessionId, { mode: 'due' });
+    if (result.failedFileIds.length > 0) {
+      // 관리자 경로는 재시도 저장소가 없다 — 남은 객체는 고아 정리가 회수한다
+      this.logger.warn(
+        `[staff-purge] session=${sessionId} 파일 ${result.failedFileIds.length}건 객체 삭제 실패(행은 삭제됨)`,
+      );
+    }
+    return result;
+  }
+
+  /**
+   * 세션 1건 영구 삭제 — 관리자 크론과 파트너 즉시 파기가 함께 쓴다.
+   * 행은 한 트랜잭션에서 지우고, 파일 객체는 커밋 뒤에 지운다(실패는 failedFileIds 로 돌려준다).
+   */
+  async purgeSessionWith(sessionId: string, opts: SessionPurgeOptions): Promise<StaffPurgeSessionResult> {
     const result: StaffPurgeSessionResult = {
       sessionId,
       purged: false,
       jobs: 0,
       versions: 0,
       files: 0,
+      photos: 0,
+      thumbnails: 0,
       sharedFilesKept: 0,
+      failedFileIds: [],
     };
+    const extra = new Set(opts.extraFileIds ?? []);
 
     const exclusiveFileIds = await this.sessionRepository.manager.transaction(async (em) => {
-      const sessionRows: IdRow[] = await em.query(
-        'SELECT id, cover_file_id, content_file_id, content_pdf_file_id FROM file_edit_sessions WHERE id = ? AND deleted_at IS NOT NULL AND purge_after IS NOT NULL AND purge_after <= ? FOR UPDATE',
-        [sessionId, new Date()],
-      );
+      const sessionRows: IdRow[] =
+        opts.mode === 'due'
+          ? await em.query(
+              'SELECT id, cover_file_id, content_file_id, content_pdf_file_id FROM file_edit_sessions WHERE id = ? AND deleted_at IS NOT NULL AND purge_after IS NOT NULL AND purge_after <= ? FOR UPDATE',
+              [sessionId, new Date()],
+            )
+          : await em.query(
+              'SELECT id, cover_file_id, content_file_id, content_pdf_file_id FROM file_edit_sessions WHERE id = ? FOR UPDATE',
+              [sessionId],
+            );
       if (sessionRows.length === 0) return null; // 복구됐거나 이미 지워짐
 
       const jobRows: IdRow[] = await em.query(
-        'SELECT id, file_id, output_file_id, pdf_file_id FROM worker_jobs WHERE edit_session_id = ? OR session_id = ?',
+        'SELECT id, status, file_id, output_file_id, pdf_file_id FROM worker_jobs WHERE edit_session_id = ? OR session_id = ?',
         [sessionId, sessionId],
       );
+      if (opts.guard) await opts.guard(em, sessionId, jobRows);
+
       const jobIds = ids(jobRows, ['id']);
       const candidates = Array.from(
         new Set([
           ...ids(sessionRows, ['cover_file_id', 'content_file_id', 'content_pdf_file_id']),
           ...ids(jobRows, ['file_id', 'output_file_id', 'pdf_file_id']),
+          ...extra,
         ]),
       );
       const shared = await this.sharedFileIds(em, sessionId, jobIds, candidates);
@@ -141,16 +190,25 @@ export class StaffDeletePurgeService {
       await em.query('DELETE FROM file_edit_sessions WHERE id = ?', [sessionId]);
       result.purged = true;
       result.sharedFilesKept = shared.size;
-      return candidates.filter((id) => !shared.has(id));
+      const exclusive = candidates.filter((id) => !shared.has(id));
+      if (opts.onRowsDeleted) await opts.onRowsDeleted(em, result, exclusive);
+      return exclusive;
     });
 
     if (!exclusiveFileIds) return result;
 
     for (const fileId of exclusiveFileIds) {
-      const file = await this.fileRepository.findOne({ where: { id: fileId }, withDeleted: true });
-      if (!file) continue;
-      await this.filesService.hardDeleteEntity(file);
-      result.files++;
+      try {
+        const file = await this.fileRepository.findOne({ where: { id: fileId }, withDeleted: true });
+        if (!file) continue;
+        const r = await this.filesService.hardDeleteEntity(file);
+        result.thumbnails += r.thumbnails;
+        if (extra.has(fileId)) result.photos++;
+        else result.files++;
+      } catch (err) {
+        result.failedFileIds.push(fileId);
+        this.logger.error(`[session-purge] session=${sessionId} file=${fileId} 객체 삭제 실패: ${(err as Error).message}`);
+      }
     }
     return result;
   }

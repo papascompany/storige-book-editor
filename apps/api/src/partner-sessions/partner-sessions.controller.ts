@@ -12,6 +12,12 @@ import {
   PartnerSessionSynthesizeView,
 } from './dto/partner-session-deliverables.dto';
 import { PartnerSessionLockDto } from './dto/partner-session-lock.dto';
+import {
+  PartnerSessionPurgeDto,
+  PartnerSessionPurgeStatusView,
+  PartnerSessionPurgeView,
+} from './dto/partner-session-purge.dto';
+import { PartnerSessionPurgeService } from './partner-session-purge.service';
 
 /**
  * Partner API v1 — 1-call 런처 컨트롤러.
@@ -29,7 +35,10 @@ import { PartnerSessionLockDto } from './dto/partner-session-lock.dto';
 @ApiSecurity('api-key')
 @PartnerV1Controller('sessions')
 export class PartnerSessionsController {
-  constructor(private readonly partnerSessionsService: PartnerSessionsService) {}
+  constructor(
+    private readonly partnerSessionsService: PartnerSessionsService,
+    private readonly partnerSessionPurgeService: PartnerSessionPurgeService,
+  ) {}
 
   @Post('launch')
   @PartnerRateLimitBucket('heavy')
@@ -122,5 +131,44 @@ export class PartnerSessionsController {
     @Param('id') id: string,
   ): Promise<PartnerSessionSynthesizeView> {
     return this.partnerSessionsService.synthesize(site, id);
+  }
+
+  @Post(':id/purge')
+  @HttpCode(200)
+  @PartnerRateLimitBucket('heavy')
+  @ApiOperation({
+    summary: '세션 즉시 파기 — 세션·버전·잡·세션 파일·업로드 사진을 영구 삭제한다(복구 불가)',
+    description:
+      '사이트 편집기 키. 본문 memberSeqno 가 세션 회원과 같아야 한다(다르면 404, 게스트 세션 404). 이미 지운(soft-delete) ' +
+      '세션도 파기한다. 다른 세션·잡·책 자산·편집 데이터가 함께 쓰는 파일은 남기고 sharedKept 로 센다. 같은 세션을 다시 ' +
+      '부르면 alreadyPurged 와 처음 건수를 돌려준다. 잠금·완료 상태와 무관하다. 기능 스위치와 사이트 허용 목록에 없으면 503.',
+  })
+  @ApiResponse({ status: 200, description: '{success,message,data} 봉투 — {sessionId, state, purgedAt, counts, pendingObjects}' })
+  @ApiResponse({ status: 400, description: 'ERR_VALIDATION_FAILED — memberSeqno 가 양의 정수가 아님·reason 200자 초과' })
+  @ApiResponse({ status: 403, description: 'ERR_FORBIDDEN — 사이트 편집기 키가 아님' })
+  @ApiResponse({ status: 404, description: 'ERR_NOT_FOUND — 없음/타 사이트/env 불일치/회원 불일치/게스트 세션' })
+  @ApiResponse({ status: 409, description: 'ERR_SESSION_PURGE_BLOCKED — 책에 연결된 세션 또는 처리 중인 잡이 있는 세션' })
+  @ApiResponse({ status: 503, description: 'ERR_SERVICE_UNAVAILABLE — PARTNER_SESSION_PURGE_ENABLED off 또는 허용 목록에 없는 사이트' })
+  async purge(
+    @CurrentSite() site: CurrentSitePayload,
+    @Req() req: PartnerRequest,
+    @Param('id') id: string,
+    @Body() dto: PartnerSessionPurgeDto,
+  ): Promise<PartnerSessionPurgeView> {
+    return this.partnerSessionPurgeService.purge(site, id, dto, ensureRequestId(req));
+  }
+
+  @Get(':id/purge')
+  @ApiOperation({
+    summary: '세션 파기 조회 — 이 사이트의 파기 기록(none | purged)과 건수',
+  })
+  @ApiResponse({ status: 200, description: '{success,message,data} 봉투 — {sessionId, state, purgedAt?, counts?, pendingObjects?}' })
+  @ApiResponse({ status: 403, description: 'ERR_FORBIDDEN — 사이트 편집기 키가 아님' })
+  @ApiResponse({ status: 503, description: 'ERR_SERVICE_UNAVAILABLE — PARTNER_SESSION_PURGE_ENABLED off 또는 허용 목록에 없는 사이트' })
+  async purgeStatus(
+    @CurrentSite() site: CurrentSitePayload,
+    @Param('id') id: string,
+  ): Promise<PartnerSessionPurgeStatusView> {
+    return this.partnerSessionPurgeService.status(site, id);
   }
 }

@@ -163,6 +163,11 @@ services:
       - PHOTO_JPEG_OUTPUT_ENABLED=${PHOTO_JPEG_OUTPUT_ENABLED:-on}
       - PHOTO_JPEG_DPI=${PHOTO_JPEG_DPI:-300}
       - PHOTO_JPEG_QUALITY=${PHOTO_JPEG_QUALITY:-95}
+      # 파트너 세션 즉시 파기(2026-12-19, POST·GET /api/v1/sessions/:id/purge) — 기본 OFF. 되돌릴 수 없는 삭제라
+      #   켜도 PARTNER_SESSION_PURGE_SITES(사이트 id, 쉼표 구분)에 있는 사이트만 받는다. 그 밖은 503.
+      #   롤백 = .env 에 PARTNER_SESSION_PURGE_ENABLED=false → api 재생성 → nginx 재시작. [FLAGS] 줄 끝 키로 확인한다.
+      - PARTNER_SESSION_PURGE_ENABLED=${PARTNER_SESSION_PURGE_ENABLED:-false}
+      - PARTNER_SESSION_PURGE_SITES=${PARTNER_SESSION_PURGE_SITES:-}
       # 기동 시 플래그 기대값 대조(api·worker 공통 형식, production 에서만). [FLAGS] api 줄과 같은
       #   `KEY=true|false` 토큰을 공백·쉼표로 나열한 프로필이다. .env 에서는 FLAGS_EXPECTED_API='…' 처럼
       #   작은따옴표로 감싼다. 결과는 기동 로그 `[FLAGS-CHECK] api ok|mismatch|missing|invalid` 한 줄(부팅은 막지 않음).

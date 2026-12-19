@@ -522,6 +522,22 @@ CREATE TABLE IF NOT EXISTS editor_designs (
   INDEX idx_editor_designs_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 파트너 세션 파기 기록 (2026-12-19, apps/api/migrations/20261219_add_partner_session_purges.sql 와 동기)
+CREATE TABLE IF NOT EXISTS partner_session_purges (
+  session_id        VARCHAR(36)  NOT NULL,
+  site_id           VARCHAR(36)  NOT NULL,
+  member_seqno      BIGINT       NOT NULL,
+  requested_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  purged_at         TIMESTAMP    NOT NULL,
+  reason            VARCHAR(200) NULL,
+  counts            JSON         NOT NULL,
+  pending_file_ids  JSON         NULL,
+  request_id        VARCHAR(64)  NULL,
+  PRIMARY KEY (session_id),
+  INDEX idx_partner_session_purges_site (site_id),
+  INDEX idx_partner_session_purges_purged_at (purged_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ---------------------------------------------------------------------
 -- 11. Seed: 기본 관리자 계정
 --    초기 비밀번호: admin123 (첫 로그인 직후 즉시 변경할 것)

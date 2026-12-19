@@ -56,6 +56,7 @@ const BASE_INPUTS: ApiFeatureFlagInputs = {
   validationBleedFromTemplateSetRaw: undefined,
   completeCmykConvertRaw: undefined,
   photoJpegOutputEnabledRaw: undefined,
+  partnerSessionPurgeEnabledRaw: undefined,
 };
 
 describe('api feature-flags', () => {
@@ -109,6 +110,7 @@ describe('api feature-flags', () => {
         VALIDATION_BLEED_FROM_TEMPLATE_SET: true,
         COMPLETE_CMYK_CONVERT: false,
         PHOTO_JPEG_OUTPUT_ENABLED: true,
+        PARTNER_SESSION_PURGE_ENABLED: false,
       });
     });
 
@@ -543,6 +545,7 @@ describe('api feature-flags', () => {
       'SHEET_MAP_OUTPUT_ENABLED',
       'VALIDATION_BLEED_FROM_TEMPLATE_SET',
       'PHOTO_JPEG_OUTPUT_ENABLED',
+      'PARTNER_SESSION_PURGE_ENABLED',
     ] as const;
     const backup: Record<string, string | undefined> = {};
     const sources = {
@@ -586,6 +589,7 @@ describe('api feature-flags', () => {
       validationBleedFromTemplateSetRaw: process.env.VALIDATION_BLEED_FROM_TEMPLATE_SET,
       completeCmykConvertRaw: process.env.COMPLETE_CMYK_CONVERT,
       photoJpegOutputEnabledRaw: process.env.PHOTO_JPEG_OUTPUT_ENABLED,
+      partnerSessionPurgeEnabledRaw: process.env.PARTNER_SESSION_PURGE_ENABLED,
     });
 
     const getterOf = (config: ConfigService): ApiConfigGetter => (key, defaultValue) =>
@@ -654,14 +658,14 @@ describe('api 기대값 프로필 대조 — [FLAGS-CHECK]', () => {
     // 2026-10-17: EDITOR_SHEET_VALIDATION_RULES 추가로 14 → 15, 2026-10-18: PARTNER_SESSION_LAUNCH_ENABLED 추가로 15 → 16,
     // 2026-10-18 P2-c: SHEET_MAP_OUTPUT_ENABLED 추가로 16 → 17,
     // 2026-10-25: VALIDATION_BLEED_FROM_TEMPLATE_SET 추가로 17 → 18, 2026-11-21: COMPLETE_CMYK_CONVERT 추가로 18 → 19,
-    // 2026-11-28: PHOTO_JPEG_OUTPUT_ENABLED 추가로 19 → 20
-    expect(API_FEATURE_FLAG_KEYS.length).toBe(20);
+    // 2026-11-28: PHOTO_JPEG_OUTPUT_ENABLED 추가로 19 → 20, 2026-12-19: PARTNER_SESSION_PURGE_ENABLED 추가로 20 → 21
+    expect(API_FEATURE_FLAG_KEYS.length).toBe(21);
   });
 
   it('쉼표·여러 공백·줄바꿈 구분도 같다', () => {
     const tokens = PROFILE.split(' ');
-    expect(lineOf(tokens.join(','))).toMatch(/ ok n=20$/);
-    expect(lineOf(`  ${tokens.join(' ,\n  ')}  `)).toMatch(/ ok n=20$/);
+    expect(lineOf(tokens.join(','))).toMatch(/ ok n=21$/);
+    expect(lineOf(`  ${tokens.join(' ,\n  ')}  `)).toMatch(/ ok n=21$/);
   });
 
   it('값이 다른 키는 mismatch 에 유효값·기대값으로 나온다(KEYS 순서)', () => {

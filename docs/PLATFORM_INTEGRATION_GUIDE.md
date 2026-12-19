@@ -1837,6 +1837,38 @@ curl -X POST https://api.papascompany.co.kr/api/v1/sessions/<session-uuid>/unloc
 - 잠금은 고객이 이미 열어 둔 편집기를 닫지 않습니다. 열려 있는 화면은 다음 저장 시점에 거부되고 안내가 뜹니다. 잠그기 직전에 고객이 다시 완료했을 수 있으니, 내려받을 파일은 **잠근 뒤** `deliverables` 를 다시 읽어 `revision`·`fileId` 로 확정하세요.
 - 고객에게 다시 고칠 기회를 주려면 `unlock` 하고 편집기를 다시 열게 하면 됩니다.
 
+#### 3.7.6b 세션 즉시 파기 — `POST /api/v1/sessions/:id/purge` (CONTRACT v1.42, 2026-12-19 추가 — 운영 반영 전, 사이트별 개통)
+
+고객 탈퇴나 보유기간 경과로 고객 편집 데이터를 지워야 할 때 호스트가 부릅니다. 요청 안에서 바로 영구 삭제하며 **되돌릴 수 없습니다.** 사이트별로 열어 드리는 기능이라, 열리기 전에는 `503` 입니다.
+
+```bash
+curl -X POST https://api.papascompany.co.kr/api/v1/sessions/<session-uuid>/purge \
+  -H "X-API-Key: $STORIGE_API_KEY" -H "Content-Type: application/json" \
+  -d '{"memberSeqno": 12345, "reason":"회원 탈퇴"}'
+# → 200 { "sessionId": "<session-uuid>", "state": "purged", "purgedAt": "2026-12-19T03:00:00.000Z",
+#         "counts": { "versions": 3, "jobs": 2, "files": 2, "photos": 5, "thumbnails": 4, "sharedKept": 0 },
+#         "pendingObjects": 0 }
+
+curl https://api.papascompany.co.kr/api/v1/sessions/<session-uuid>/purge -H "X-API-Key: $STORIGE_API_KEY"
+# → 200 { "sessionId": "<session-uuid>", "state": "purged", "purgedAt": "...", "counts": {...}, "pendingObjects": 0 }
+#   기록이 없으면 { "sessionId": "<session-uuid>", "state": "none" }
+```
+
+| 항목 | 내용 |
+|---|---|
+| 대상 | 자기 사이트 세션, 사이트 editor 키만. env 규칙은 잠금(3.7.6a)과 같습니다. 본문 `memberSeqno` 가 세션 회원 번호와 같아야 하며, 다르거나 비회원(게스트) 세션이면 `404 ERR_NOT_FOUND` 입니다. 이미 삭제한 세션도 파기할 수 있습니다 |
+| 본문 | `{memberSeqno: number(1 이상 정수, 필수), reason?: string(200자 이하)}` |
+| 지우는 것 | 세션, 세션 버전, 세션의 작업(잡) 기록, 그 세션만 쓰는 파일 — 편집기 PDF, 변환 전 원본, 합성 산출물, 편집 중 올린 사진, 각 파일의 미리보기 썸네일 |
+| 남기는 것 | 다른 세션·작업·책 자산·편집 데이터가 함께 쓰는 파일(`counts.sharedKept`) |
+| 멱등 | 같은 세션을 다시 부르면 `state:'alreadyPurged'` 와 처음 건수를 돌려줍니다. 지우는 작업은 다시 하지 않습니다 |
+| 막는 경우 | 책에 연결된 세션, 처리 대기·처리 중 작업이 있는 세션 → `409 ERR_SESSION_PURGE_BLOCKED`. 작업이 끝난 뒤 다시 부르세요. 잠금·편집 완료 상태는 막지 않습니다 |
+| `pendingObjects` | 행은 지웠지만 저장소 객체 삭제를 다시 시도 중인 파일 수입니다. 보통 0 이며, 0 이 아니면 Storige 가 매시 자동으로 마저 지웁니다(`GET` 으로 확인) |
+| 기록 | 파기 기록(세션 id·회원 번호·시각·건수·사유)은 3년 보관 후 지웁니다. `GET` 은 자기 사이트 기록만 봅니다 |
+| 레이트리밋 | heavy 버킷 |
+
+- 파기 뒤 그 세션의 `deliverables`·편집기 진입은 `404` 입니다. 주문에 필요한 인쇄 파일은 파기 **전에** 받아 두세요.
+- 한 회원의 세션을 모두 지울 때는 회원의 세션 목록(서버 간 세션 소유자 조회 등)으로 id 를 모은 뒤 세션마다 부르면 됩니다.
+
 #### 3.7.7 오류 코드
 
 | HTTP | `errorCode` | 언제 | 대응 |
@@ -1846,12 +1878,13 @@ curl -X POST https://api.papascompany.co.kr/api/v1/sessions/<session-uuid>/unloc
 | 403 | `ERR_FORBIDDEN` | 사이트 editor 키가 아님(워커 키 등) | 키 종류 확인 |
 | 404 | `ERR_NOT_FOUND` | 세션 없음·타 사이트·타 env·런처 세션 아님 / 템플릿셋 타 사이트·비활성·없음 | id·env 확인 |
 | 409 | `ERR_SESSION_NOT_COMPLETE` | 편집 완료 전 `synthesize`, 또는 완료됐지만 편집기 산출 PDF 없음 | `editor.complete`(또는 `status != 'editing'`) 뒤 재호출 |
+| 409 | `ERR_SESSION_PURGE_BLOCKED` | `purge` 대상이 책에 연결된 세션이거나 처리 대기·처리 중 작업이 있음(v1.42) | 작업이 끝난 뒤 재호출. 책 연결 세션은 Storige 에 문의 |
 | 409 | `ERR_IDEMPOTENCY_IN_PROGRESS` | 같은 키 처리 중 | 짧은 백오프 후 재시도 |
 | 422 | `ERR_IDEMPOTENCY_KEY_MISMATCH` | 같은 키 + 다른 본문 | 키를 바꾼다 |
 | 422 | `ERR_WEBHOOK_URL_FORBIDDEN` | `callbackUrl` 이 공개 `https` 호스트가 아님(사설·링크로컬·루프백) | URL 수정 |
 | 422 | `ERR_OUTPUT_MODE_UNSUPPORTED` | 재합성 대상 아님(`duplex-split`·`sheet-map` 세트가 아님) / 시트 매핑 불가 | deliverables 만 쓴다 |
 | 429 | `ERR_RATE_LIMITED` | 버킷 초과 | `Retry-After` 준수 |
-| 503 | `ERR_SERVICE_UNAVAILABLE` | 런처 킬스위치 off, `deliverables` 는 서명 시크릿 미설정 포함 | 통지 후 재시도 |
+| 503 | `ERR_SERVICE_UNAVAILABLE` | 런처 킬스위치 off, `deliverables` 는 서명 시크릿 미설정 포함. `purge` 는 기능 미개통 사이트 포함(v1.42) | 통지 후 재시도. `purge` 는 개통 요청 |
 
 분기는 `errorCode` 로만 합니다(`message` 는 예고 없이 바뀝니다). 모르는 코드는 일반 실패로 처리하세요(카탈로그는 additive 로만 자랍니다 — 1.7).
 
@@ -2021,6 +2054,8 @@ const { jobId, revision } = await client.sessions.synthesize(launched.sessionId)
 | GET | `/api/v1/sessions/{id}/deliverables` | general | **(2026-10-21 운영 반영)** 산출물 조회 — `status`·`revision`·`product`·`calendar`·`files[]`(`auth:'api-key'\|'signed'`)·`sheets?` (3.7.4·3.7.5) |
 | POST | `/api/v1/sessions/{id}/lock` | general | **(v1.39, 운영 반영 전)** 세션 잠금 — `200 {sessionId, locked:true, lockedAt, reason}`, 멱등 (3.7.6a) |
 | POST | `/api/v1/sessions/{id}/unlock` | general | **(v1.39, 운영 반영 전)** 세션 잠금 해제 — `200 {sessionId, locked:false, lockedAt:null, reason:null}`, 멱등 (3.7.6a) |
+| POST | `/api/v1/sessions/{id}/purge` | **heavy** | **(v1.42, 운영 반영 전·사이트별 개통)** 세션 즉시 파기(복구 불가) — 본문 `{memberSeqno, reason?}`, `200 {sessionId, state, purgedAt, counts, pendingObjects}`, 멱등, 책 연결·처리 중 작업 `409 ERR_SESSION_PURGE_BLOCKED` (3.7.6b) |
+| GET | `/api/v1/sessions/{id}/purge` | general | **(v1.42, 운영 반영 전)** 파기 기록 조회 — `state:'none'\|'purged'` (3.7.6b) |
 | POST | `/api/v1/sessions/{id}/synthesize` | **heavy** | **(2026-10-21 운영 반영)** 재합성(`duplex-split`·`sheet-map` 세트) — `201 {jobId, revision}`, 미완료 `409 ERR_SESSION_NOT_COMPLETE`, 대상 아님 `422 ERR_OUTPUT_MODE_UNSUPPORTED`, 진행 중 잡 재사용 (3.7.6) |
 
 > 파라미터·요청 스키마·선언된 응답 코드는 서버 스펙에서 생성된 API 레퍼런스를 보세요. **응답 `data` 스키마는 서버에 선언돼 있지 않아 문서로 제공되지 않습니다** — 필드 구조는 실제 응답으로 확인하고, 분기는 `status`·`errorCode` 등 계약이 명시된 값으로만 하세요.

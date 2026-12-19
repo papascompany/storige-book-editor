@@ -31,6 +31,7 @@ import { PartnerWebhooksController } from '../webhook/v2/partner-webhooks.contro
 import { WebhookConfigService } from '../webhook/v2/webhook-config.service';
 import { WebhookDeliveryService } from '../webhook/v2/webhook-delivery.service';
 import { PartnerSessionsController } from '../partner-sessions/partner-sessions.controller';
+import { PartnerSessionPurgeService } from '../partner-sessions/partner-session-purge.service';
 import { PartnerSessionsService } from '../partner-sessions/partner-sessions.service';
 
 export const PARTNER_V1_TAG = 'partner-v1';
@@ -59,6 +60,7 @@ export const PARTNER_V1_EXPORT_PROVIDERS: Provider[] = [
   { provide: WebhookConfigService, useValue: {} },
   { provide: WebhookDeliveryService, useValue: {} },
   { provide: PartnerSessionsService, useValue: {} },
+  { provide: PartnerSessionPurgeService, useValue: {} },
 ];
 
 /** v1 계약상 반드시 문서에 존재해야 하는 경로 (글로벌 prefix 'api' 포함) */
@@ -88,6 +90,7 @@ export const REQUIRED_PATHS: string[] = [
   '/api/v1/sessions/{id}/synthesize',
   '/api/v1/sessions/{id}/lock',
   '/api/v1/sessions/{id}/unlock',
+  '/api/v1/sessions/{id}/purge',
 ];
 
 const HTTP_METHODS = [

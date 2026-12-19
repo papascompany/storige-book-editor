@@ -25,7 +25,7 @@ function makeService(respond: Responder) {
   const fileRepository = {
     findOne: jest.fn(async (o: { where: { id: string } }) => files[o.where.id] ?? null),
   };
-  const filesService = { hardDeleteEntity: jest.fn(async () => undefined) };
+  const filesService = { hardDeleteEntity: jest.fn(async (_f: unknown) => ({ thumbnails: 0 })) };
   const service = new StaffDeletePurgeService(sessionRepository as never, fileRepository as never, filesService as never);
   return { service, queries, files, filesService, sessionRepository };
 }
@@ -54,7 +54,7 @@ describe('StaffDeletePurgeService', () => {
       if (sql.startsWith('SELECT id, cover_file_id')) {
         return [{ id: S, cover_file_id: 'f-cover', content_file_id: 'f-shared-session', content_pdf_file_id: null }];
       }
-      if (sql.startsWith('SELECT id, file_id')) {
+      if (sql.startsWith('SELECT id, status, file_id')) {
         return [
           { id: 'j-1', file_id: 'f-cover', output_file_id: 'f-out', pdf_file_id: null },
           { id: 'j-2', file_id: 'f-shared-job', output_file_id: 'f-book', pdf_file_id: null },
@@ -74,7 +74,17 @@ describe('StaffDeletePurgeService', () => {
 
     const r = await h.service.purgeSession(S);
 
-    expect(r).toEqual({ sessionId: S, purged: true, jobs: 2, versions: 3, files: 2, sharedFilesKept: 3 });
+    expect(r).toEqual({
+      sessionId: S,
+      purged: true,
+      jobs: 2,
+      versions: 3,
+      files: 2,
+      photos: 0,
+      thumbnails: 0,
+      sharedFilesKept: 3,
+      failedFileIds: [],
+    });
     const deleted = h.filesService.hardDeleteEntity.mock.calls.map((c) => (c as unknown as [Row])[0].id);
     expect(deleted.sort()).toEqual(['f-cover', 'f-out']);
     const order = h.queries.filter((q) => q.sql.startsWith('DELETE')).map((q) => q.sql.split(' ')[2]);
@@ -97,7 +107,7 @@ describe('StaffDeletePurgeService', () => {
   it('잡·파일 없는 세션: 버전·세션 행만 지운다', async () => {
     const h = makeService((sql) => {
       if (sql.startsWith('SELECT id, cover_file_id')) return [{ id: S, cover_file_id: null, content_file_id: null, content_pdf_file_id: null }];
-      if (sql.startsWith('SELECT id, file_id')) return [];
+      if (sql.startsWith('SELECT id, status, file_id')) return [];
       if (sql.startsWith('DELETE FROM file_edit_session_versions')) return { affectedRows: 0 };
       if (sql.startsWith('DELETE FROM file_edit_sessions')) return { affectedRows: 1 };
       throw new Error(`unexpected sql: ${sql}`);
@@ -108,7 +118,10 @@ describe('StaffDeletePurgeService', () => {
       jobs: 0,
       versions: 0,
       files: 0,
+      photos: 0,
+      thumbnails: 0,
       sharedFilesKept: 0,
+      failedFileIds: [],
     });
   });
 
@@ -118,8 +131,82 @@ describe('StaffDeletePurgeService', () => {
     const purge = jest
       .spyOn(h.service, 'purgeSession')
       .mockRejectedValueOnce(new Error('boom'))
-      .mockResolvedValueOnce({ sessionId: 's-2', purged: true, jobs: 0, versions: 0, files: 0, sharedFilesKept: 0 });
+      .mockResolvedValueOnce({
+        sessionId: 's-2',
+        purged: true,
+        jobs: 0,
+        versions: 0,
+        files: 0,
+        photos: 0,
+        thumbnails: 0,
+        sharedFilesKept: 0,
+        failedFileIds: [],
+      });
     await h.service.purgeExpired();
     expect(purge).toHaveBeenCalledTimes(2);
+  });
+
+  describe('purgeSessionWith — 즉시 파기(파트너)', () => {
+    const plain = (respond: Responder) =>
+      makeService((sql, params) => {
+        if (sql.startsWith('SELECT id, cover_file_id')) {
+          // 즉시 모드는 삭제 상태·기한 조건 없이 세션을 잠근다
+          expect(sql).not.toContain('purge_after');
+          return [{ id: S, cover_file_id: 'f-cover', content_file_id: null, content_pdf_file_id: null }];
+        }
+        if (sql.startsWith('DELETE FROM file_edit_session_versions')) return { affectedRows: 1 };
+        if (sql.startsWith('DELETE FROM file_edit_sessions')) return { affectedRows: 1 };
+        return respond(sql, params);
+      });
+
+    it('사진(extraFileIds)도 공유 판정을 거쳐 지우고, 썸네일 수를 더하고, 객체 실패는 failedFileIds 로 돌려준다', async () => {
+      const h = plain((sql) => {
+        if (sql.startsWith('SELECT id, status, file_id')) return [];
+        if (sql.includes('FROM file_edit_sessions WHERE id <> ?')) return [{ cover_file_id: 'p-shared' }];
+        return [];
+      });
+      h.files['f-cover'] = { id: 'f-cover' };
+      h.files['p-1'] = { id: 'p-1' };
+      h.files['p-bad'] = { id: 'p-bad' };
+      h.filesService.hardDeleteEntity.mockImplementation(async (f: unknown) => {
+        if ((f as Row).id === 'p-bad') throw new Error('r2 down');
+        return { thumbnails: (f as Row).id === 'f-cover' ? 2 : 0 };
+      });
+      const onRowsDeleted = jest.fn(async () => undefined);
+      const r = await h.service.purgeSessionWith(S, {
+        mode: 'immediate',
+        extraFileIds: ['p-1', 'p-shared', 'p-bad'],
+        onRowsDeleted,
+      });
+      expect(r).toEqual(
+        expect.objectContaining({ purged: true, files: 1, photos: 1, thumbnails: 2, sharedFilesKept: 1, failedFileIds: ['p-bad'] }),
+      );
+      // 기록 콜백은 행 삭제 뒤 같은 트랜잭션에서, 지울 파일 목록(공유 제외)과 함께 불린다
+      expect(onRowsDeleted).toHaveBeenCalledWith(expect.anything(), expect.anything(), ['f-cover', 'p-1', 'p-bad']);
+    });
+
+    it('guard 가 던지면 아무 행도 지우지 않는다', async () => {
+      const h = plain((sql) => {
+        if (sql.startsWith('SELECT id, status, file_id')) return [{ id: 'j-1', status: 'PROCESSING', file_id: null }];
+        return [];
+      });
+      await expect(
+        h.service.purgeSessionWith(S, {
+          mode: 'immediate',
+          guard: async () => {
+            throw new Error('blocked');
+          },
+        }),
+      ).rejects.toThrow('blocked');
+      expect(h.queries.some((q) => q.sql.startsWith('DELETE'))).toBe(false);
+    });
+
+    it('세션 행이 없으면(이미 파기) purged=false, 콜백 미호출', async () => {
+      const h = makeService(() => []);
+      const onRowsDeleted = jest.fn();
+      const r = await h.service.purgeSessionWith(S, { mode: 'immediate', onRowsDeleted });
+      expect(r.purged).toBe(false);
+      expect(onRowsDeleted).not.toHaveBeenCalled();
+    });
   });
 });

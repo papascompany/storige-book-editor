@@ -491,7 +491,7 @@ export class FilesService {
    * findById 재조회 없음(soft-deleted 행은 findById 가 못 찾음). 멱등.
    * hardDelete 와 백엔드/DB 삭제 로직을 공유한다.
    */
-  async hardDeleteEntity(file: FileEntity): Promise<void> {
+  async hardDeleteEntity(file: FileEntity): Promise<{ thumbnails: number }> {
     // 백엔드 객체 삭제 (storageKey 있으면 그걸로, 없으면 local filePath fallback)
     if (file.storageKey) {
       await this.objectStorage.delete(file.storageBackend, file.storageKey);
@@ -502,9 +502,40 @@ export class FilesService {
         /* 이미 없으면 무시 */
       }
     }
+    // 이 파일에서 만든 PDF 썸네일(`<이름>_p<쪽>_w<폭>.png`)도 지운다 — 본 파일이 사라지면 쓸 곳이 없다.
+    const thumbnails = await this.unlinkDerivedThumbnails(file.fileName);
     // DB 레코드 영구 삭제 (soft-deleted 행도 .delete() 로 물리 제거됨 — 보존정책상 완전 제거)
     await this.fileRepository.delete(file.id);
     this.logger.log(`Hard-deleted file ${file.id} (backend=${file.storageBackend})`);
+    return { thumbnails };
+  }
+
+  /**
+   * generateThumbnail 이 만든 썸네일(`thumbnailPath/<baseName>_p<n>_w<n>.png`)을 지운다. 지운 개수를 돌려준다.
+   * baseName 이 짧거나 파일 이름 글자 밖이면 다른 파일의 썸네일과 겹칠 수 있어 건드리지 않는다.
+   * 디렉터리가 없거나 지우기에 실패해도 던지지 않는다(본 삭제를 막지 않는다).
+   */
+  async unlinkDerivedThumbnails(fileName: string | null | undefined): Promise<number> {
+    const baseName = fileName ? path.parse(fileName).name : '';
+    if (!/^[A-Za-z0-9._-]{8,200}$/.test(baseName)) return 0;
+    let entries: string[];
+    try {
+      entries = await fs.readdir(this.thumbnailPath);
+    } catch {
+      return 0;
+    }
+    const prefix = `${baseName}_p`;
+    let removed = 0;
+    for (const name of entries) {
+      if (!name.startsWith(prefix) || !/^_p\d+_w\d+\.png$/.test(name.slice(baseName.length))) continue;
+      try {
+        await fs.unlink(path.join(this.thumbnailPath, name));
+        removed++;
+      } catch {
+        /* 이미 없으면 무시 */
+      }
+    }
+    return removed;
   }
 
   /**
@@ -759,14 +790,20 @@ export class FilesService {
    * `/storage/uploads/<file_name>` URL 로만 쓰인다 — 이 집합에 있으면 고아가 아니다.
    * 삭제된 세션도 본다(고객 삭제분은 기한 없이 보관·복구된다). 행을 몇 개씩 나눠 읽어 메모리를 묶는다.
    */
-  private async collectEditorReferencedNames(): Promise<Set<string>> {
+  /**
+   * 편집 데이터 전체를 id 순으로 한 번 훑어 파일 이름 조각을 모은다.
+   * excludeSessionId 를 주면 그 세션 행과 그 세션의 버전 행은 읽지 않는다(세션 파기 때 "다른 곳에서도
+   * 쓰이는가"를 판정하려고). 구 편집기 테이블·템플릿은 세션 열이 없어 언제나 읽는다.
+   */
+  async collectEditorReferencedNames(excludeSessionId?: string): Promise<Set<string>> {
     const names = new Set<string>();
     for (const src of EDITOR_DATA_SOURCES) {
+      const exclude = excludeSessionId && src.sessionColumn ? ` AND ${src.sessionColumn} <> ?` : '';
       let after = '';
       for (;;) {
         const rows: Array<Record<string, unknown>> = await this.fileRepository.manager.query(
-          `SELECT id AS id, ${src.columns.map((c, i) => `${c} AS c${i}`).join(', ')} FROM ${src.table} WHERE id > ? ORDER BY id ASC LIMIT ?`,
-          [after, EDITOR_DATA_PAGE_ROWS],
+          `SELECT id AS id, ${src.columns.map((c, i) => `${c} AS c${i}`).join(', ')} FROM ${src.table} WHERE id > ?${exclude} ORDER BY id ASC LIMIT ?`,
+          exclude ? [after, excludeSessionId, EDITOR_DATA_PAGE_ROWS] : [after, EDITOR_DATA_PAGE_ROWS],
         );
         if (!rows.length) break;
         for (const row of rows) {

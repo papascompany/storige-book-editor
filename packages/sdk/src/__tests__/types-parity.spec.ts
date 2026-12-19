@@ -54,9 +54,13 @@ describe('@storige/types 구조 등가성 (드리프트 감시)', () => {
       expect(sdkEntries).toEqual(serverEntries);
     });
 
-    it('카탈로그는 설계서 §3.3 의 29종 + 런처 2종(v1.23) = 31종이다', () => {
-      expect(Object.keys(ErrorCode)).toHaveLength(31);
-      expect(Object.keys(ErrV1)).toHaveLength(31);
+    it('카탈로그는 설계서 §3.3 의 29종 + 런처 2종(v1.23) + 세션 파기 1종(v1.42) = 32종이다', () => {
+      expect(Object.keys(ErrorCode)).toHaveLength(32);
+      expect(Object.keys(ErrV1)).toHaveLength(32);
+    });
+
+    it('세션 파기 1종(2026-12-19 additive)은 서버 ErrV1 과 값이 같다', () => {
+      expect(ErrorCode.ERR_SESSION_PURGE_BLOCKED).toBe(ErrV1.ERR_SESSION_PURGE_BLOCKED);
     });
 
     it('런처 2종(2026-10-18 additive)은 서버 ErrV1 과 값이 같다', () => {

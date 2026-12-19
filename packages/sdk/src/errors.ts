@@ -101,6 +101,8 @@ export const ErrorCode = {
   ERR_SESSION_NOT_COMPLETE: 'ERR_SESSION_NOT_COMPLETE',
   /** 422 — 템플릿셋 pdfOutputMode 가 'duplex-split' 이 아니라 재합성 대상 아님 */
   ERR_OUTPUT_MODE_UNSUPPORTED: 'ERR_OUTPUT_MODE_UNSUPPORTED',
+  /** 409 — 세션 파기 대상이 책에 연결됐거나 처리 중인 작업이 있음(2026-12-19 additive) */
+  ERR_SESSION_PURGE_BLOCKED: 'ERR_SESSION_PURGE_BLOCKED',
 } as const;
 
 /** 알려진 v1 에러 코드 union */

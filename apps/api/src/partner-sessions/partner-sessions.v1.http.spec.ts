@@ -40,6 +40,11 @@ import { TemplateSetsService } from '../templates/template-sets.service';
 import { WorkerJobsService } from '../worker-jobs/worker-jobs.service';
 import { PartnerSessionsController } from './partner-sessions.controller';
 import { PartnerSessionsService } from './partner-sessions.service';
+import { PartnerSessionPurgeService } from './partner-session-purge.service';
+import { PartnerSessionPurgeEntity } from './entities/partner-session-purge.entity';
+import { FileEntity } from '../files/entities/file.entity';
+import { FilesService } from '../files/files.service';
+import { StaffDeletePurgeService } from '../staff-edit-data/staff-delete-purge.service';
 
 const KEY_A = 'test-key-site-a';
 const KEY_WORKER = 'internal-worker-key';
@@ -126,6 +131,63 @@ describe('Sessions v1 실스택 HTTP 스모크 (P2-b 런처)', () => {
     ...o,
   });
 
+  // ── 세션 파기(2026-12-19) 실서비스 + 저장소 목 ─────────────────────────
+  const PURGE_SESSION = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const purgeRecords = new Map<string, Record<string, unknown>>();
+  const purgeSessionRows: Record<string, Record<string, unknown>> = {};
+  const purgeRepo = {
+    findOne: jest.fn(async (o: { where: { sessionId: string } }) => purgeRecords.get(o.where.sessionId) ?? null),
+    update: jest.fn(async (w: { sessionId: string }, patch: Record<string, unknown>) => {
+      const r = purgeRecords.get(w.sessionId);
+      if (r) Object.assign(r, patch);
+    }),
+    find: jest.fn(async () => []),
+    delete: jest.fn(async () => ({ affected: 0 })),
+    manager: {
+      query: jest.fn(async (sql: string, params: unknown[]) => {
+        if (sql.startsWith('SELECT id, site_id, member_seqno, metadata FROM file_edit_sessions')) {
+          const row = purgeSessionRows[String(params[0])];
+          return row ? [row] : [];
+        }
+        return [];
+      }),
+    },
+  };
+  const purgeEm = {
+    getRepository: () => ({
+      create: (v: Record<string, unknown>) => ({ ...v }),
+      insert: jest.fn(async (v: Record<string, unknown>) => {
+        purgeRecords.set(String(v.sessionId), v);
+      }),
+    }),
+  };
+  const purgeSessionWith = jest.fn(
+    async (
+      sessionId: string,
+      opts: { onRowsDeleted?: (em: unknown, r: Record<string, unknown>, ids: string[]) => Promise<void> },
+    ) => {
+      const r = {
+        sessionId,
+        purged: true,
+        jobs: 2,
+        versions: 3,
+        files: 1,
+        photos: 0,
+        thumbnails: 1,
+        sharedFilesKept: 0,
+        failedFileIds: [] as string[],
+      };
+      await opts.onRowsDeleted?.(purgeEm, r, ['f-1']);
+      return r;
+    },
+  );
+  const purgeFileQb = {
+    withDeleted: () => purgeFileQb,
+    where: () => purgeFileQb,
+    andWhere: () => purgeFileQb,
+    getMany: async () => [],
+  };
+
   beforeAll(async () => {
     process.env.WORKER_API_KEY = KEY_WORKER;
     delete process.env.PARTNER_SESSION_LAUNCH_ENABLED;
@@ -135,6 +197,14 @@ describe('Sessions v1 실스택 HTTP 스모크 (P2-b 런처)', () => {
       controllers: [PartnerSessionsController],
       providers: [
         PartnerSessionsService,
+        PartnerSessionPurgeService,
+        { provide: getRepositoryToken(PartnerSessionPurgeEntity), useValue: purgeRepo },
+        { provide: getRepositoryToken(FileEntity), useValue: { createQueryBuilder: () => purgeFileQb, findOne: jest.fn() } },
+        { provide: StaffDeletePurgeService, useValue: { purgeSessionWith } },
+        {
+          provide: FilesService,
+          useValue: { collectEditorReferencedNames: jest.fn(async () => new Set()), hardDeleteEntity: jest.fn() },
+        },
         ApiKeyGuard,
         PartnerApiKeyGuard,
         PartnerRateLimitGuard,
@@ -372,5 +442,104 @@ describe('Sessions v1 실스택 HTTP 스모크 (P2-b 런처)', () => {
     } finally {
       delete process.env.PARTNER_SESSION_LAUNCH_ENABLED;
     }
+  });
+
+  describe('⑦ 세션 파기 POST·GET /api/v1/sessions/:id/purge', () => {
+    const on = () => {
+      process.env.PARTNER_SESSION_PURGE_ENABLED = 'true';
+      process.env.PARTNER_SESSION_PURGE_SITES = ` other , ${SITE_A} `;
+    };
+    beforeEach(() => {
+      purgeRecords.clear();
+      for (const k of Object.keys(purgeSessionRows)) delete purgeSessionRows[k];
+      purgeSessionRows[PURGE_SESSION] = { id: PURGE_SESSION, site_id: SITE_A, member_seqno: '77', metadata: null };
+    });
+    afterEach(() => {
+      delete process.env.PARTNER_SESSION_PURGE_ENABLED;
+      delete process.env.PARTNER_SESSION_PURGE_SITES;
+    });
+    const post = (body: unknown) =>
+      request(app.getHttpServer()).post(`/api/v1/sessions/${PURGE_SESSION}/purge`).set('X-API-Key', KEY_A).send(body as object);
+
+    it('-a 스위치 off(기본) — 503, 지우지 않는다', async () => {
+      const res = await post({ memberSeqno: 77 }).expect(503);
+      expect(res.body.errorCode).toBe(ErrV1.ERR_SERVICE_UNAVAILABLE);
+      expect(purgeSessionWith).not.toHaveBeenCalled();
+    });
+
+    it('-b 스위치 on 이어도 허용 목록에 없는 사이트 — 503', async () => {
+      process.env.PARTNER_SESSION_PURGE_ENABLED = 'true';
+      process.env.PARTNER_SESSION_PURGE_SITES = 'other';
+      await post({ memberSeqno: 77 }).expect(503);
+      expect(purgeSessionWith).not.toHaveBeenCalled();
+    });
+
+    it('-c memberSeqno 누락·0 — 400 ERR_VALIDATION_FAILED', async () => {
+      on();
+      for (const body of [{}, { memberSeqno: 0 }, { memberSeqno: '77' }]) {
+        const res = await post(body).expect(400);
+        expect(res.body.errorCode).toBe(ErrV1.ERR_VALIDATION_FAILED);
+      }
+      expect(purgeSessionWith).not.toHaveBeenCalled();
+    });
+
+    it('-d 회원 불일치·타 사이트·게스트·없는 세션 — 모두 404', async () => {
+      on();
+      await post({ memberSeqno: 78 }).expect(404);
+      purgeSessionRows[PURGE_SESSION] = { id: PURGE_SESSION, site_id: SITE_B, member_seqno: 77, metadata: null };
+      await post({ memberSeqno: 77 }).expect(404);
+      purgeSessionRows[PURGE_SESSION] = { id: PURGE_SESSION, site_id: SITE_A, member_seqno: 0, metadata: null };
+      await post({ memberSeqno: 77 }).expect(404);
+      delete purgeSessionRows[PURGE_SESSION];
+      await post({ memberSeqno: 77 }).expect(404);
+      expect(purgeSessionWith).not.toHaveBeenCalled();
+    });
+
+    it('-e launch env 가 test 인 세션은 live 키로 404', async () => {
+      on();
+      purgeSessionRows[PURGE_SESSION] = {
+        id: PURGE_SESSION,
+        site_id: SITE_A,
+        member_seqno: 77,
+        metadata: JSON.stringify({ launch: { env: 'test' } }),
+      };
+      await post({ memberSeqno: 77 }).expect(404);
+    });
+
+    it('-f 성공 — 200 봉투 purged + 건수, 다시 부르면 alreadyPurged 와 같은 건수', async () => {
+      on();
+      const res = await post({ memberSeqno: 77, reason: '보유기간 경과' }).expect(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data).toEqual({
+        sessionId: PURGE_SESSION,
+        state: 'purged',
+        purgedAt: expect.any(String),
+        counts: { versions: 3, jobs: 2, files: 1, photos: 0, thumbnails: 1, sharedKept: 0 },
+        pendingObjects: 0,
+      });
+      expect(purgeSessionWith).toHaveBeenCalledWith(PURGE_SESSION, expect.objectContaining({ mode: 'immediate' }));
+
+      const again = await post({ memberSeqno: 77 }).expect(200);
+      expect(again.body.data.state).toBe('alreadyPurged');
+      expect(again.body.data.counts).toEqual(res.body.data.counts);
+      expect(purgeSessionWith).toHaveBeenCalledTimes(1);
+      // 파기 기록이 있어도 회원이 다르면 404
+      await post({ memberSeqno: 78 }).expect(404);
+
+      const st = await request(app.getHttpServer())
+        .get(`/api/v1/sessions/${PURGE_SESSION}/purge`)
+        .set('X-API-Key', KEY_A)
+        .expect(200);
+      expect(st.body.data).toEqual(expect.objectContaining({ state: 'purged', pendingObjects: 0 }));
+    });
+
+    it('-g GET 기록 없음 — none', async () => {
+      on();
+      const st = await request(app.getHttpServer())
+        .get(`/api/v1/sessions/${PURGE_SESSION}/purge`)
+        .set('X-API-Key', KEY_A)
+        .expect(200);
+      expect(st.body.data).toEqual({ sessionId: PURGE_SESSION, state: 'none' });
+    });
   });
 });

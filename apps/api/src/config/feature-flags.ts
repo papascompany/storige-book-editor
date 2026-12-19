@@ -74,6 +74,8 @@ export const API_FEATURE_FLAG_KEYS = [
   'COMPLETE_CMYK_CONVERT',
   // 2026-11-28(사진인화 인화형 사진별 JPEG 출력, 계약 v1.36) 킬스위치 — 기본 ON. 줄 끝에 붙는다(운영 FLAGS_EXPECTED_API 프로필에도 추가).
   'PHOTO_JPEG_OUTPUT_ENABLED',
+  // 2026-12-19(파트너 세션 즉시 파기 /api/v1/sessions/:id/purge) — 기본 OFF. 줄 끝에 붙는다(운영 FLAGS_EXPECTED_API 프로필에도 추가).
+  'PARTNER_SESSION_PURGE_ENABLED',
 ] as const;
 
 export type ApiFeatureFlagKey = (typeof API_FEATURE_FLAG_KEYS)[number];
@@ -118,6 +120,8 @@ export interface ApiFeatureFlagInputs {
   completeCmykConvertRaw: unknown;
   /** process.env.PHOTO_JPEG_OUTPUT_ENABLED — edit-sessions.service 와 같은 소스·같은 술어(2026-11-28) */
   photoJpegOutputEnabledRaw: unknown;
+  /** process.env.PARTNER_SESSION_PURGE_ENABLED — partner-session-purge.service 와 같은 소스·같은 술어(isFlagOn, 2026-12-19) */
+  partnerSessionPurgeEnabledRaw: unknown;
 }
 
 export function buildApiFeatureFlagSnapshot(i: ApiFeatureFlagInputs): ApiFeatureFlagSnapshot {
@@ -159,6 +163,8 @@ export function buildApiFeatureFlagSnapshot(i: ApiFeatureFlagInputs): ApiFeature
     COMPLETE_CMYK_CONVERT: isFlagOn(i.completeCmykConvertRaw),
     // edit-sessions.service: isPhotoJpegOutputEnabled() = isPhotoJpegOutputEnabledRaw(process.env.PHOTO_JPEG_OUTPUT_ENABLED)
     PHOTO_JPEG_OUTPUT_ENABLED: isPhotoJpegOutputEnabledRaw(i.photoJpegOutputEnabledRaw),
+    // partner-session-purge.service: isPartnerSessionPurgeEnabled() = isFlagOn(process.env.PARTNER_SESSION_PURGE_ENABLED)
+    PARTNER_SESSION_PURGE_ENABLED: isFlagOn(i.partnerSessionPurgeEnabledRaw),
     // worker-jobs.controller partnerView: isPartnerJobViewOn(configService.get('PARTNER_JOB_VIEW'))
     PARTNER_JOB_VIEW: isPartnerJobViewOn(i.partnerJobViewRaw),
   };
@@ -202,6 +208,7 @@ export function collectApiFeatureFlagInputs(
     validationBleedFromTemplateSetRaw: env.VALIDATION_BLEED_FROM_TEMPLATE_SET,
     completeCmykConvertRaw: env.COMPLETE_CMYK_CONVERT,
     photoJpegOutputEnabledRaw: env.PHOTO_JPEG_OUTPUT_ENABLED,
+    partnerSessionPurgeEnabledRaw: env.PARTNER_SESSION_PURGE_ENABLED,
   };
 }
 
@@ -497,4 +504,25 @@ export function isPhotoJpegOutputEnabledRaw(raw: unknown): boolean {
  */
 export function isPhotoJpegOutputEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return isPhotoJpegOutputEnabledRaw(env.PHOTO_JPEG_OUTPUT_ENABLED);
+}
+
+/**
+ * 파트너 세션 즉시 파기(POST·GET /api/v1/sessions/:id/purge)를 받는가(2026-12-19). 기본 false — 되돌릴 수 없는
+ * 기능이라 꺼 둔 채 배포한다. isFlagOn 술어('true'·'1'). 켜져 있어도 PARTNER_SESSION_PURGE_SITES 에 없는 사이트는 503.
+ * 롤백 = .env 에 PARTNER_SESSION_PURGE_ENABLED=false → api 재생성 → nginx 재시작. [FLAGS] api 줄 끝 키로 확인한다.
+ */
+export function isPartnerSessionPurgeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return isFlagOn(env.PARTNER_SESSION_PURGE_ENABLED);
+}
+
+/**
+ * 파기를 허용한 사이트 id 목록 — PARTNER_SESSION_PURGE_SITES(쉼표 구분, 앞뒤 공백 무시). 비면 아무 사이트도 허용하지 않는다.
+ */
+export function partnerSessionPurgeSites(env: NodeJS.ProcessEnv = process.env): ReadonlySet<string> {
+  return new Set(
+    String(env.PARTNER_SESSION_PURGE_SITES ?? '')
+      .split(',')
+      .map((v) => v.trim())
+      .filter((v) => v.length > 0),
+  );
 }

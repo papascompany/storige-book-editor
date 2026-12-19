@@ -10,9 +10,14 @@
  */
 
 /** 편집 데이터를 담는 테이블과 컬럼 — 삭제된 행도 읽는다(고객 삭제 세션은 보관·복구 대상) */
-export const EDITOR_DATA_SOURCES: ReadonlyArray<{ table: string; columns: readonly string[] }> = [
-  { table: 'file_edit_sessions', columns: ['canvas_data', 'metadata'] },
-  { table: 'file_edit_session_versions', columns: ['canvas_data'] },
+export const EDITOR_DATA_SOURCES: ReadonlyArray<{
+  table: string;
+  columns: readonly string[];
+  /** 세션 하나를 빼고 훑을 때 그 세션을 가리키는 열(세션 파기의 사진 공유 판정용) */
+  sessionColumn?: string;
+}> = [
+  { table: 'file_edit_sessions', columns: ['canvas_data', 'metadata'], sessionColumn: 'id' },
+  { table: 'file_edit_session_versions', columns: ['canvas_data'], sessionColumn: 'session_id' },
   { table: 'edit_sessions', columns: ['canvas_data', 'pages'] },
   { table: 'edit_session_versions', columns: ['pages'] },
   { table: 'templates', columns: ['canvas_data'] },

@@ -16,7 +16,8 @@ import { StaffDeletePurgeService } from './staff-delete-purge.service';
 
 /**
  * Storige 관리자 편집데이터 관리 (2026-09-29, ADDITIVE) — /api/admin/edit-data.
- * 이 모듈을 import 하는 모듈은 없다(순환 없음). AuthModule 은 PartnerOperatorGrantService·
+ * PartnerSessionsModule 이 세션 즉시 파기(2026-12-19)에 StaffDeletePurgeService 를 쓰려고 import 한다
+ * (이 모듈은 PartnerSessionsModule 을 import 하지 않으므로 순환 없음). AuthModule 은 PartnerOperatorGrantService·
  * PartnerOperatorAuditWriter 를 export 한다.
  */
 @Module({
@@ -29,5 +30,6 @@ import { StaffDeletePurgeService } from './staff-delete-purge.service';
   ],
   controllers: [StaffEditDataController],
   providers: [StaffEditDataService, StaffDeletePurgeService],
+  exports: [StaffDeletePurgeService],
 })
 export class StaffEditDataModule {}

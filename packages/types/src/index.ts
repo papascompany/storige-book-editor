@@ -2561,6 +2561,7 @@ export enum ErrV1 {
   // Sessions/런처 (2) — 1-call 런처(docs/PRODUCT_MODE_ARCHITECTURE_DESIGN_2026-10-16.md §8.1)
   ERR_SESSION_NOT_COMPLETE = 'ERR_SESSION_NOT_COMPLETE', // 409 — 편집 완료 전 synthesize
   ERR_OUTPUT_MODE_UNSUPPORTED = 'ERR_OUTPUT_MODE_UNSUPPORTED', // 422 — 템플릿셋 pdfOutputMode 가 재합성 대상 아님
+  ERR_SESSION_PURGE_BLOCKED = 'ERR_SESSION_PURGE_BLOCKED', // 409 — 책에 연결됐거나 처리 중인 잡이 있어 파기할 수 없음
 }
 
 /** v1 목록 응답 pagination 메타 (PARTNER_PLATFORM_API_V1_DESIGN §5.1) */
