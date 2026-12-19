@@ -185,6 +185,53 @@ describe('StaffDeletePurgeService', () => {
       expect(onRowsDeleted).toHaveBeenCalledWith(expect.anything(), expect.anything(), ['f-cover', 'p-1', 'p-bad']);
     });
 
+    it('adoptConvertJobs — 세션 파일을 만든 미연결 변환 잡(같은 사이트)을 함께 지우고 원본까지 지운다', async () => {
+      const convertQueries: Array<{ sql: string; params: unknown[] }> = [];
+      const h = plain((sql, params) => {
+        if (sql.startsWith('SELECT id, status, file_id')) {
+          if (sql.includes("job_type = 'CONVERT'")) {
+            convertQueries.push({ sql, params });
+            // 1단계: 세션 파일 f-cover 를 만든 변환 잡 → 원본 f-orig. 2단계: f-orig 를 만든 잡 없음
+            return params.includes('f-cover') ? [{ id: 'j-conv', status: 'COMPLETED', file_id: 'f-orig', output_file_id: 'f-cover' }] : [];
+          }
+          return [];
+        }
+        if (sql.startsWith('DELETE FROM worker_jobs')) return { affectedRows: 1 };
+        return [];
+      });
+      for (const id of ['f-cover', 'f-orig']) h.files[id] = { id };
+      const r = await h.service.purgeSessionWith(S, { mode: 'immediate', adoptConvertJobs: { siteId: 'site-a' } });
+
+      expect(convertQueries[0].sql).toContain('edit_session_id IS NULL AND session_id IS NULL');
+      expect(convertQueries[0].params[0]).toBe('site-a');
+      expect(convertQueries[1].params).toEqual(['site-a', 'f-orig']);
+      const del = h.queries.find((q) => q.sql.startsWith('DELETE FROM worker_jobs'));
+      expect(del?.params).toEqual(['j-conv']);
+      // 변환 잡은 「다른 잡」이 아니다 — 공유 판정에서 빠진다
+      const sharedJobs = h.queries.find((q) => q.sql.startsWith('SELECT file_id, output_file_id, pdf_file_id FROM worker_jobs'));
+      expect(sharedJobs?.sql).toContain('AND id NOT IN (?)');
+      expect(r).toEqual(expect.objectContaining({ jobs: 1, files: 2, sharedFilesKept: 0 }));
+    });
+
+    it('adoptConvertJobs 가 찾은 처리 중 변환 잡도 guard 에 넘긴다', async () => {
+      const h = plain((sql) =>
+        sql.includes("job_type = 'CONVERT'") ? [{ id: 'j-conv', status: 'PROCESSING', file_id: 'f-orig', output_file_id: 'f-cover' }] : [],
+      );
+      const guard = jest.fn(async (_em: unknown, _id: string, jobs: Row[]) => {
+        if (jobs.some((j) => j.status === 'PROCESSING')) throw new Error('blocked');
+      });
+      await expect(
+        h.service.purgeSessionWith(S, { mode: 'immediate', adoptConvertJobs: { siteId: 'site-a' }, guard }),
+      ).rejects.toThrow('blocked');
+      expect(h.queries.some((q) => q.sql.startsWith('DELETE'))).toBe(false);
+    });
+
+    it('옵션이 없으면(관리자 경로) 변환 잡을 찾지 않는다', async () => {
+      const h = plain(() => []);
+      await h.service.purgeSessionWith(S, { mode: 'immediate' });
+      expect(h.queries.some((q) => q.sql.includes("job_type = 'CONVERT'"))).toBe(false);
+    });
+
     it('guard 가 던지면 아무 행도 지우지 않는다', async () => {
       const h = plain((sql) => {
         if (sql.startsWith('SELECT id, status, file_id')) return [{ id: 'j-1', status: 'PROCESSING', file_id: null }];

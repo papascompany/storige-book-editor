@@ -115,6 +115,7 @@ export class PartnerSessionPurgeService {
       result = await this.staffPurge.purgeSessionWith(sessionId, {
         mode: 'immediate',
         extraFileIds: photoIds,
+        adoptConvertJobs: { siteId: caller.siteId },
         guard: (em, id, jobs) => this.assertPurgeable(em, id, jobs),
         onRowsDeleted: async (em, r, fileIds) => {
           const planned = fileIds.filter((id) => photoIdSet.has(id)).length;

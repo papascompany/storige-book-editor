@@ -48,7 +48,17 @@ export interface SessionPurgeOptions {
   guard?: (em: EntityManager, sessionId: string, jobRows: IdRow[]) => Promise<void>;
   /** 행을 지운 뒤 같은 트랜잭션에서 부른다(삭제 기록 INSERT 용) */
   onRowsDeleted?: (em: EntityManager, result: StaffPurgeSessionResult, fileIds: string[]) => Promise<void>;
+  /**
+   * 세션에 연결되지 않은 변환(CONVERT) 잡도 세션 소속으로 본다 — 이 세션의 파일을 산출물로 만든 잡이고
+   * 잡 사이트가 siteId 와 같을 때만. 그 잡 행을 함께 지우고, 잡의 원본 파일도 공유 판정을 거쳐 지운다.
+   * (고객이 올린 PDF 의 변환 잡은 세션 id 없이 만들어진다 — 이 옵션이 없으면 그 잡이 「다른 잡」으로 남아
+   * 변환본·원본이 공유 파일로 보존된다)
+   */
+  adoptConvertJobs?: { siteId: string };
 }
+
+/** 변환 잡 연쇄(원본 → 변환 → 재변환) 추적 상한 */
+const CONVERT_ADOPT_DEPTH = 3;
 
 export type { IdRow as SessionPurgeRow };
 
@@ -169,6 +179,16 @@ export class StaffDeletePurgeService {
         'SELECT id, status, file_id, output_file_id, pdf_file_id FROM worker_jobs WHERE edit_session_id = ? OR session_id = ?',
         [sessionId, sessionId],
       );
+      if (opts.adoptConvertJobs) {
+        jobRows.push(
+          ...(await this.findAdoptableConvertJobs(
+            em,
+            opts.adoptConvertJobs.siteId,
+            jobRows,
+            ids(sessionRows, ['cover_file_id', 'content_file_id', 'content_pdf_file_id']),
+          )),
+        );
+      }
       if (opts.guard) await opts.guard(em, sessionId, jobRows);
 
       const jobIds = ids(jobRows, ['id']);
@@ -211,6 +231,32 @@ export class StaffDeletePurgeService {
       }
     }
     return result;
+  }
+
+  /**
+   * 세션 파일(과 이미 찾은 잡의 파일)을 산출물로 만든, 세션 미연결 변환 잡 — 같은 사이트만.
+   * 찾은 잡의 원본으로 다시 찾는다(연쇄 변환). 행을 잠가 동시 삭제·재사용과 겹치지 않게 한다.
+   */
+  private async findAdoptableConvertJobs(
+    em: EntityManager,
+    siteId: string,
+    known: IdRow[],
+    sessionFileIds: string[],
+  ): Promise<IdRow[]> {
+    const seen = new Set(ids(known, ['id']));
+    const adopted: IdRow[] = [];
+    let frontier = Array.from(new Set([...sessionFileIds, ...ids(known, ['file_id', 'output_file_id', 'pdf_file_id'])]));
+    for (let depth = 0; depth < CONVERT_ADOPT_DEPTH && frontier.length > 0; depth++) {
+      const rows: IdRow[] = await em.query(
+        `SELECT id, status, file_id, output_file_id, pdf_file_id FROM worker_jobs WHERE job_type = 'CONVERT' AND edit_session_id IS NULL AND session_id IS NULL AND site_id = ? AND output_file_id IN (${frontier.map(() => '?').join(',')}) FOR UPDATE`,
+        [siteId, ...frontier],
+      );
+      const fresh = rows.filter((r) => typeof r.id === 'string' && !seen.has(r.id));
+      for (const r of fresh) seen.add(String(r.id));
+      adopted.push(...fresh);
+      frontier = ids(fresh, ['file_id']);
+    }
+    return adopted;
   }
 
   /** 후보 파일 중 이 세션·잡 밖에서도 쓰이는 것 — 다른 세션(삭제분 포함)·다른 잡·책 자산 */

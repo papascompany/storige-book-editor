@@ -136,7 +136,7 @@ describe('PartnerSessionPurgeService', () => {
     expect(h.filesService.collectEditorReferencedNames).toHaveBeenCalledWith(SID);
     expect(h.staffPurge.purgeSessionWith).toHaveBeenCalledWith(
       SID,
-      expect.objectContaining({ mode: 'immediate', extraFileIds: ['p-mine'] }),
+      expect.objectContaining({ mode: 'immediate', extraFileIds: ['p-mine'], adoptConvertJobs: { siteId: SITE } }),
     );
     // 사진 후보 조회는 업로드 경로·사이트(NULL 또는 호출 사이트)·회원(NULL 또는 세션 회원)으로 좁힌다
     const where = h.qbCalls.map((c) => c.sql).join(' | ');
