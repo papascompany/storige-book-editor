@@ -1837,7 +1837,7 @@ curl -X POST https://api.papascompany.co.kr/api/v1/sessions/<session-uuid>/unloc
 - 잠금은 고객이 이미 열어 둔 편집기를 닫지 않습니다. 열려 있는 화면은 다음 저장 시점에 거부되고 안내가 뜹니다. 잠그기 직전에 고객이 다시 완료했을 수 있으니, 내려받을 파일은 **잠근 뒤** `deliverables` 를 다시 읽어 `revision`·`fileId` 로 확정하세요.
 - 고객에게 다시 고칠 기회를 주려면 `unlock` 하고 편집기를 다시 열게 하면 됩니다.
 
-#### 3.7.6b 세션 즉시 파기 — `POST /api/v1/sessions/:id/purge` (CONTRACT v1.42, 2026-12-19 추가 — 운영 반영 전, 사이트별 개통)
+#### 3.7.6b 세션 즉시 파기 — `POST /api/v1/sessions/:id/purge` (CONTRACT v1.42, 2026-12-19 추가 — 운영 반영됨, 사이트별 개통)
 
 고객 탈퇴나 보유기간 경과로 고객 편집 데이터를 지워야 할 때 호스트가 부릅니다. 요청 안에서 바로 영구 삭제하며 **되돌릴 수 없습니다.** 사이트별로 열어 드리는 기능이라, 열리기 전에는 `503` 입니다.
 
@@ -2054,8 +2054,8 @@ const { jobId, revision } = await client.sessions.synthesize(launched.sessionId)
 | GET | `/api/v1/sessions/{id}/deliverables` | general | **(2026-10-21 운영 반영)** 산출물 조회 — `status`·`revision`·`product`·`calendar`·`files[]`(`auth:'api-key'\|'signed'`)·`sheets?` (3.7.4·3.7.5) |
 | POST | `/api/v1/sessions/{id}/lock` | general | **(v1.39, 운영 반영 전)** 세션 잠금 — `200 {sessionId, locked:true, lockedAt, reason}`, 멱등 (3.7.6a) |
 | POST | `/api/v1/sessions/{id}/unlock` | general | **(v1.39, 운영 반영 전)** 세션 잠금 해제 — `200 {sessionId, locked:false, lockedAt:null, reason:null}`, 멱등 (3.7.6a) |
-| POST | `/api/v1/sessions/{id}/purge` | **heavy** | **(v1.42, 운영 반영 전·사이트별 개통)** 세션 즉시 파기(복구 불가) — 본문 `{memberSeqno, reason?}`, `200 {sessionId, state, purgedAt, counts, pendingObjects}`, 멱등, 책 연결·처리 중 작업 `409 ERR_SESSION_PURGE_BLOCKED` (3.7.6b) |
-| GET | `/api/v1/sessions/{id}/purge` | general | **(v1.42, 운영 반영 전)** 파기 기록 조회 — `state:'none'\|'purged'` (3.7.6b) |
+| POST | `/api/v1/sessions/{id}/purge` | **heavy** | **(v1.42, 운영 반영됨·사이트별 개통)** 세션 즉시 파기(복구 불가) — 본문 `{memberSeqno, reason?}`, `200 {sessionId, state, purgedAt, counts, pendingObjects}`, 멱등, 책 연결·처리 중 작업 `409 ERR_SESSION_PURGE_BLOCKED` (3.7.6b) |
+| GET | `/api/v1/sessions/{id}/purge` | general | **(v1.42, 운영 반영됨)** 파기 기록 조회 — `state:'none'\|'purged'` (3.7.6b) |
 | POST | `/api/v1/sessions/{id}/synthesize` | **heavy** | **(2026-10-21 운영 반영)** 재합성(`duplex-split`·`sheet-map` 세트) — `201 {jobId, revision}`, 미완료 `409 ERR_SESSION_NOT_COMPLETE`, 대상 아님 `422 ERR_OUTPUT_MODE_UNSUPPORTED`, 진행 중 잡 재사용 (3.7.6) |
 
 > 파라미터·요청 스키마·선언된 응답 코드는 서버 스펙에서 생성된 API 레퍼런스를 보세요. **응답 `data` 스키마는 서버에 선언돼 있지 않아 문서로 제공되지 않습니다** — 필드 구조는 실제 응답으로 확인하고, 분기는 `status`·`errorCode` 등 계약이 명시된 값으로만 하세요.
