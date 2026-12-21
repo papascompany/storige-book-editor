@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>사진 굿즈 템플릿 제작·등록 매뉴얼</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--text:#1c2026;--muted:#5f6873;--line:#dde1e6;--accent:#2f5bd3;--ok:#1f8a4c;--okbg:#e3f4ea;--warn:#a86200;--warnbg:#fdf0dc;--no:#c0392b;--nobg:#fbe5e2;--frame:#2f5bd3;--bleed:#e0453a;--safe:#1f8a4c}
+@media (prefers-color-scheme:dark){:root{--bg:#121519;--card:#1b1f25;--text:#e6e9ed;--muted:#9aa4b0;--line:#2e3540;--accent:#7d9cf0;--ok:#5cc98a;--okbg:#173325;--warn:#e9a945;--warnbg:#3a2a12;--no:#f07a6c;--nobg:#3d1c19;--frame:#7d9cf0}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:28px 16px 72px}
+h1{font-size:26px;margin:0 0 4px}
+h2{font-size:20px;margin:44px 0 12px;padding-top:10px;border-top:1px solid var(--line)}
+h3{font-size:16px;margin:18px 0 8px}
+.sub,.note{color:var(--muted);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:12px 0}
+.lead{border-left:4px solid var(--accent)}
+code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;background:rgba(127,127,127,.14);padding:1px 5px;border-radius:4px;word-break:break-all}
+.chip{display:inline-block;font-size:12px;font-weight:600;padding:1px 9px;border-radius:999px;white-space:nowrap}
+.ok{color:var(--ok);background:var(--okbg)}.warn{color:var(--warn);background:var(--warnbg)}.no{color:var(--no);background:var(--nobg)}
+nav.toc{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+nav.toc a{color:var(--accent);text-decoration:none;font-size:13px;border:1px solid var(--line);background:var(--card);padding:4px 10px;border-radius:999px}
+/* flow */
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;counter-reset:s}
+.step{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;position:relative}
+.step:before{counter-increment:s;content:counter(s);position:absolute;top:-10px;left:12px;background:var(--accent);color:#fff;font-weight:700;font-size:12px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center}
+.step .who{font-size:12px;color:var(--accent);font-weight:600;margin-top:6px}
+.step b{display:block;margin:2px 0 4px}
+.step p{margin:0;font-size:13px;color:var(--muted)}
+/* tables */
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:14px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:rgba(127,127,127,.08);font-size:13px;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+/* product cards */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.prod{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.prod h3{margin:0;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.prod .row{display:flex;gap:14px;align-items:flex-start}
+.prod svg{flex:0 0 auto}
+.prod dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px}
+.prod dt{color:var(--muted)}
+.prod dd{margin:0}
+.prod ol{margin:0;padding-left:18px;font-size:13.5px}
+.prod ol li{margin:3px 0}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--muted);margin-top:6px}
+.legend i{display:inline-block;width:18px;height:0;border-top:2px solid;vertical-align:middle;margin-right:5px}
+.shot{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.shot .bar{background:rgba(127,127,127,.1);padding:6px 12px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--line)}
+.shot .body{padding:14px;display:grid;gap:8px;font-size:13px}
+.fld{display:grid;grid-template-columns:150px 1fr;gap:8px;align-items:center}
+.fld span{color:var(--muted)}
+.fld div{border:1px solid var(--line);border-radius:6px;padding:5px 9px;background:var(--bg)}
+.callout{border-radius:10px;padding:10px 14px;font-size:13.5px;margin:10px 0}
+.callout.warn{background:var(--warnbg);color:var(--text);border-left:4px solid var(--warn)}
+.callout.ok{background:var(--okbg);color:var(--text);border-left:4px solid var(--ok)}
+@media(max-width:560px){.prod .row{flex-direction:column}.fld{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>사진 굿즈 템플릿 제작·등록 매뉴얼</h1>
+<p class="sub">2026-12-21 · 대상: Storige 관리자(admin.papascompany.co.kr) → 연동 허브(link.storige.kr) · 상품: 인스탁스 미니, 폴라로이드, 포토카드, 증명사진, 여권사진, 아크릴 냉장고 마그넷, 아크릴 키링</p>
+
+<div class="card lead">
+<b>요약</b>
+<ul style="margin:6px 0 0;padding-left:20px">
+<li>모든 상품은 같은 4단계를 거칩니다: <b>① 템플릿(디자인 틀) → ② 템플릿 세트(상품 규칙) → ③ 허브 등록 → ④ 판매자 상품 연동</b>.</li>
+<li>상품은 편집 방식에 따라 두 갈래입니다.
+  <ul>
+  <li><b>사진인화형</b>(인스탁스·폴라로이드·포토카드·증명·여권·사각 마그넷): 사진틀 1개짜리 템플릿 + 사진인화 프로파일. 고객은 사진만 넣고 매수를 고릅니다.</li>
+  <li><b>모양컷형</b>(아크릴 키링·모양 마그넷): 고객 사진의 배경을 지우고 외곽을 따라 칼선을 만듭니다. 키링은 고리를 붙입니다.</li>
+  </ul></li>
+<li>운영에서 실제로 쓰는 예시는 <b>인스탁스 미니</b>(세트 <code>6eaf0002-bcd5-48b3-8506-e0382e7b57c3</code>) 하나입니다. 다른 상품은 이 세트를 복제해 크기·창·옵션만 바꾸는 방식을 권합니다.</li>
+<li>규격 치수 중 <span class="chip warn">확인 필요</span> 표시는 일반 규격 기준이므로, 생산처(인화소·아크릴 공장)의 작업 가이드 값으로 바꿔 넣어야 합니다.</li>
+</ul>
+</div>
+
+<nav class="toc">
+<a href="#flow">1. 전체 흐름</a><a href="#types">2. 상품 유형 고르기</a><a href="#tpl">3. 템플릿 만들기</a><a href="#set">4. 템플릿 세트 만들기</a><a href="#products">5. 상품별 설정</a><a href="#hub">6. 허브 등록·상품 연동</a><a href="#check">7. 시험·점검표</a><a href="#gaps">8. 현재 한계</a>
+</nav>
+
+<h2 id="flow">1. 전체 흐름</h2>
+<div class="flow">
+  <div class="step"><div class="who">Storige 관리자</div><b>템플릿 만들기</b><p>판형(mm)을 정하고 사진틀(또는 모양컷 영역)과 고정 디자인을 그립니다.</p></div>
+  <div class="step"><div class="who">Storige 관리자</div><b>템플릿 세트 만들기</b><p>사진인화 프리셋 적용 → JSON에서 크기·창·매수·옵션 수정. 활성 상태로 저장(사이트는 계정에 따라 정해짐, 4절).</p></div>
+  <div class="step"><div class="who">Storige 관리자</div><b>관리자 시험 세션</b><p>편집 세션 관리에서 시험 세션을 만들어 실제 편집기로 확인 후 삭제.</p></div>
+  <div class="step"><div class="who">허브 최고관리자</div><b>허브에 등록</b><p><code>/admin/templates</code>에 세트 ID·이름·설명·기본 매수 입력.</p></div>
+  <div class="step"><div class="who">판매자 콘솔</div><b>상품·옵션 연동</b><p>스마트스토어/쿠팡 상품 옵션 → 「편집기에서 직접 만들기」 + 템플릿 + 1개당 매수.</p></div>
+  <div class="step"><div class="who">고객</div><b>알림톡 → 편집 → 완료</b><p>주문이 들어오면 링크 발송. 완료되면 인화용 JPG·PDF가 만들어집니다.</p></div>
+</div>
+
+<div class="card lead" style="margin-top:14px">
+<b>순서 확인 결과 (2026-12-21 코드 확인): Storige 관리자에 먼저 만들고, 그 세트 ID를 허브에 등록하는 순서가 맞습니다.</b>
+<ul style="margin:6px 0 0;padding-left:20px">
+<li><b>허브는 세트를 만들지 않습니다.</b> 허브 <code>/admin/templates</code>는 이름·세트 ID·설명·기본 매수만 저장하고, 고객이 링크를 열 때 그 ID로 Storige에 편집 세션을 요청합니다(<code>/v1/sessions/launch</code>, Link 허브 사이트 키).</li>
+<li><b>허브는 등록할 때 ID가 맞는지 Storige에 묻지 않습니다.</b> UUID 형식만 봅니다. 그래서 잘못된 ID나 아래 조건에 맞지 않는 세트도 등록은 되고, <b>고객이 링크를 열 때</b> "템플릿셋을 찾을 수 없습니다"(404)로 실패합니다.</li>
+<li>Storige가 launch 때 세트를 받아 주는 조건은 두 가지입니다.
+  <ul>
+  <li><b>사이트:</b> 세트의 사이트가 「Link 허브」이거나 <b>공유</b>(사이트 없음)일 것. 다른 파트너 사이트 소유 세트는 거부됩니다.</li>
+  <li><b>활성:</b> 세트가 활성 상태일 것. 비활성으로 바꾸면 새 링크가 실패하고, 이미 진행 중인 주문의 결과 조회·합성도 세트 설정을 읽지 못합니다. 판매 중인 세트는 끄지 마세요.</li>
+  </ul></li>
+<li>그래서 허브에 등록하기 <b>전에</b> Storige 관리자에서 시험 세션으로 편집기를 열어 보고, 세트 목록에서 ID를 그대로 복사해 붙여 넣습니다.</li>
+</ul>
+</div>
+
+<h2 id="types">2. 상품 유형 고르기</h2>
+<div class="scroll"><table>
+<tr><th>상품</th><th>편집 방식</th><th>권장 프리셋</th><th>출력</th><th>지원</th></tr>
+<tr><td>인스탁스 미니</td><td>사진인화형 · 창(흰 테두리 안쪽)</td><td>인화(미니랩) 4x6 → 크기·창 수정</td><td>사진별 JPG + PDF</td><td><span class="chip ok">운영 중</span></td></tr>
+<tr><td>폴라로이드 인화</td><td>사진인화형 · 창(아래쪽 넓은 여백)</td><td>인화(미니랩) → 크기·창 수정</td><td>사진별 JPG + PDF</td><td><span class="chip ok">설정만 하면 가능</span></td></tr>
+<tr><td>포토카드</td><td>사진인화형 · 꽉 찬 사진(+선택: 고정 뒷면)</td><td>인쇄 ③ 카드형 또는 ② 고정 뒷면</td><td>판별 PDF</td><td><span class="chip ok">설정만 하면 가능</span></td></tr>
+<tr><td>증명사진·반명함</td><td>사진인화형 · 꽉 찬 사진</td><td>인화(미니랩) → 크기 수정</td><td>사진별 JPG</td><td><span class="chip warn">얼굴 가이드 없음</span></td></tr>
+<tr><td>여권사진</td><td>사진인화형 · 꽉 찬 사진</td><td>인화(미니랩) → 크기 수정</td><td>사진별 JPG</td><td><span class="chip warn">얼굴 가이드 없음</span></td></tr>
+<tr><td>아크릴 냉장고 마그넷(사각)</td><td>사진인화형 · 도련 포함 꽉 찬 사진</td><td>인쇄 ① 자유 뒷면 → 단면화</td><td>PDF(재단선)</td><td><span class="chip ok">설정만 하면 가능</span></td></tr>
+<tr><td>아크릴 마그넷(모양)·아크릴 키링</td><td>모양컷형 · 배경 제거 + 칼선(+고리)</td><td>프리셋 없음 · 모양컷 메뉴 켬</td><td>인쇄 이미지 + 칼선</td><td><span class="chip warn">운영 세트 없음 · 시험 필요</span></td></tr>
+</table></div>
+
+<h2 id="tpl">3. 템플릿 만들기 (Storige 관리자 → 템플릿)</h2>
+<div class="grid">
+<div class="card">
+<h3>3-1. 새 템플릿</h3>
+<ol style="padding-left:20px;margin:0">
+<li>관리자 → <b>템플릿</b> → 새 템플릿 생성.</li>
+<li><b>가로·세로(mm)</b>에 실제 인화지·제품 크기를 넣습니다(예: 인스탁스 54 × 86).</li>
+<li>편집기가 열리면 <b>프레임</b> 메뉴로 사진틀을 놓고 사진이 들어갈 영역에 맞춥니다.
+  <ul><li>꽉 찬 사진(포토카드·증명·마그넷): 사진틀을 <b>도련 바깥선까지</b> 키웁니다.</li>
+  <li>창이 있는 상품(인스탁스·폴라로이드): 사진틀을 <b>창 크기</b>로, 나머지는 흰 배경.</li></ul></li>
+<li>로고·문구 같은 고정 디자인은 텍스트·요소로 넣고 <b>잠금</b>(내용편집 잠금)을 겁니다.</li>
+<li>저장 후 <b>템플릿 ID</b>를 복사해 둡니다(세트에서 씁니다).</li>
+</ol>
+</div>
+<div class="card">
+<h3>3-2. 화면 기준선 읽는 법</h3>
+<svg viewBox="0 0 260 200" width="100%" style="max-width:300px" role="img" aria-label="도련·재단·안전선 예시">
+  <rect x="20" y="10" width="160" height="180" fill="none" stroke="var(--bleed)" stroke-dasharray="4 3"/>
+  <rect x="30" y="20" width="140" height="160" fill="rgba(127,127,127,.08)" stroke="currentColor"/>
+  <rect x="42" y="32" width="116" height="136" fill="none" stroke="var(--safe)" stroke-dasharray="2 3"/>
+  <rect x="50" y="40" width="100" height="100" fill="rgba(47,91,211,.15)" stroke="var(--frame)" stroke-width="2"/>
+  <text x="100" y="94" text-anchor="middle" font-size="11" fill="var(--frame)">사진틀</text>
+  <text x="190" y="16" font-size="10" fill="var(--bleed)">도련(바깥)</text>
+  <text x="190" y="34" font-size="10" fill="currentColor">재단선</text>
+  <text x="190" y="52" font-size="10" fill="var(--safe)">안전선</text>
+</svg>
+<p class="note">재단선 = 완성 크기. 인쇄 상품은 도련 3mm, 인화 상품은 0mm가 기본값입니다(오너 확정 전 기본값). 중요한 글자·얼굴은 안전선 안쪽에 둡니다. 틀 안 사진은 안전선 경고에서 제외됩니다.</p>
+</div>
+</div>
+
+<h2 id="set">4. 템플릿 세트 만들기 (Storige 관리자 → 템플릿 세트)</h2>
+<div class="grid">
+<div class="shot">
+<div class="bar">관리자 · 템플릿 세트 등록 (입력 예: 인스탁스 미니)</div>
+<div class="body">
+<div class="fld"><span>이름</span><div>인스탁스 미니 사진인화</div></div>
+<div class="fld"><span>타입</span><div>leaflet</div></div>
+<div class="fld"><span>판형</span><div>54 × 86 mm</div></div>
+<div class="fld"><span>상품 프로파일 프리셋</span><div>사진인화 — 인화(미니랩) 4x6 → 적용</div></div>
+<div class="fld"><span>연결 템플릿</span><div>3단계에서 만든 템플릿 ID</div></div>
+<div class="fld"><span>페이지 범위·단위</span><div>1 ~ 200, 1장씩 (프리셋이 채움)</div></div>
+<div class="fld"><span>PDF 생성 방식</span><div>양면 원파일 (프리셋이 채움)</div></div>
+</div>
+</div>
+<div class="callout warn" style="margin:0">
+<b>세트의 사이트는 입력 칸이 없습니다.</b> 만드는 계정에 따라 정해집니다.
+<ul style="margin:4px 0 0;padding-left:18px">
+<li><b>최고관리자·관리자 계정:</b> <b>공유 세트</b>(사이트 없음)로 저장됩니다. 허브에서 정상 동작하지만, 다른 파트너 사이트도 이 세트로 편집기를 열 수 있습니다.</li>
+<li><b>Link 허브 사이트 운영자 계정:</b> 자동으로 Link 허브 소유가 되어 허브만 씁니다.</li>
+<li>운영 인스탁스 세트는 Link 허브 소유입니다. 허브 전용으로 두려면 Link 허브 운영자 계정으로 만들거나, 만든 뒤 개발 세션에 사이트 지정을 요청합니다.</li>
+</ul>
+</div>
+<div class="card">
+<h3>프리셋 4종 (관리자 화면에 있는 것)</h3>
+<table>
+<tr><th>프리셋</th><th>용도</th></tr>
+<tr><td>인화(미니랩) 4x6</td><td>사진 1장 = 1매, 뒷면 없음. 인스탁스·폴라로이드·증명·여권</td></tr>
+<tr><td>인쇄 ① 자유 뒷면</td><td>앞·뒤 2면, 뒷면도 고객이 편집. 양면 마그넷·카드</td></tr>
+<tr><td>인쇄 ② 고정 뒷면</td><td>뒷면은 같은 디자인 고정. <code>backTemplateId</code>를 뒷면 템플릿 ID로 바꿔야 저장됨</td></tr>
+<tr><td>인쇄 ③ 카드형 90×54</td><td>카드 여러 장을 판에 배치(sheet-cards). 포토카드</td></tr>
+</table>
+<p class="note">프리셋을 적용하면 아래 JSON이 채워집니다. 상품별로 바꿀 곳은 5절에 정리했습니다.</p>
+</div>
+</div>
+
+<h3>프로파일 JSON에서 바꾸는 곳 (운영 인스탁스 실제 값)</h3>
+<div class="card" style="overflow-x:auto"><pre style="margin:0;font:12.5px/1.55 ui-monospace,Menlo,monospace">"photoPrint": {
+  "process": "chemical",                       <span style="color:var(--muted)">// chemical = 인화, digital = 인쇄</span>
+  "composition": "per-photo-free-back",
+  "sizes": [{
+    "code": "instax-mini",                     <span style="color:var(--muted)">// 상품 코드(영문)</span>
+    "widthMm": 54, "heightMm": 86,             <span style="color:var(--muted)">// 완성 크기</span>
+    "minDpi": 250,                             <span style="color:var(--muted)">// 이보다 낮으면 저해상도 경고</span>
+    "printAreaMm": { "left": 4, "top": 4, "width": 46, "height": 62 }   <span style="color:var(--muted)">// 창. 꽉 찬 사진이면 생략</span>
+  }],
+  "options": {
+    "border": ["none"],                        <span style="color:var(--muted)">// 유테·무테 선택지 (첫 값이 기본)</span>
+    "fit": ["paper-full", "image-full"],       <span style="color:var(--muted)">// 인화지 맞춤 / 이미지 맞춤</span>
+    "finish": ["glossy"],                      <span style="color:var(--muted)">// 유광·무광</span>
+    "brightnessFix": true, "dateOverlay": false, "grayscale": true
+  },
+  "copies": { "min": 1, "max": 999 },          <span style="color:var(--muted)">// 사진당 매수 (실제 상한은 주문 총 매수)</span>
+  "upload": { "maxPhotos": 200, "maxMb": 25 }
+}</pre></div>
+
+<h2 id="products">5. 상품별 설정</h2>
+<div class="legend"><span><i style="border-color:currentColor"></i>완성(재단) 크기</span><span><i style="border-color:var(--frame)"></i>사진틀·창</span><span><i style="border-color:var(--bleed);border-top-style:dashed"></i>도련·칼선</span></div>
+
+<div class="grid" style="margin-top:12px">
+
+<div class="prod">
+<h3>인스탁스 미니 <span class="chip ok">운영 중</span></h3>
+<div class="row">
+<svg width="92" height="140" viewBox="0 0 56 88"><rect x="1" y="1" width="54" height="86" rx="2" fill="#fff" stroke="#333"/><rect x="5" y="5" width="46" height="62" fill="rgba(47,91,211,.25)" stroke="var(--frame)"/></svg>
+<dl><dt>크기</dt><dd>54 × 86 mm</dd><dt>창</dt><dd>left 4, top 4, 46 × 62</dd><dt>최소 DPI</dt><dd>250</dd><dt>옵션</dt><dd>무테 고정, 유광, 흑백 가능, 날짜 끔</dd><dt>매수</dt><dd>1~999</dd></dl>
+</div>
+<ol><li>운영 세트 <code>6eaf0002…</code>를 그대로 씁니다. 기준 예시로 복제해 다른 상품을 만듭니다.</li></ol>
+</div>
+
+<div class="prod">
+<h3>폴라로이드 인화 <span class="chip warn">치수 확인 필요</span></h3>
+<div class="row">
+<svg width="100" height="122" viewBox="0 0 90 109"><rect x="1" y="1" width="88" height="107" rx="2" fill="#fff" stroke="#333"/><rect x="5.5" y="6.5" width="79" height="79" fill="rgba(47,91,211,.25)" stroke="var(--frame)"/></svg>
+<dl><dt>크기</dt><dd>88 × 107 mm (i-Type 일반 규격)</dd><dt>창</dt><dd>약 left 4.5, top 5.5, 79 × 79</dd><dt>최소 DPI</dt><dd>250 권장</dd><dt>옵션</dt><dd>border ["none"] (흰 여백은 템플릿이 표현)</dd></dl>
+</div>
+<ol><li>인스탁스 세트를 복제 → 판형·<code>sizes</code>·<code>printAreaMm</code>만 수정.</li><li>템플릿은 흰 배경 + 정사각 사진틀. 아래 여백에 문구 칸을 두려면 텍스트를 추가(고객 편집 허용 여부 결정).</li></ol>
+</div>
+
+<div class="prod">
+<h3>포토카드 <span class="chip warn">치수 확인 필요</span></h3>
+<div class="row">
+<svg width="80" height="140" viewBox="0 0 61 91"><rect x="0.5" y="0.5" width="60" height="90" fill="none" stroke="var(--bleed)" stroke-dasharray="2 1.5"/><rect x="3" y="3" width="55" height="85" rx="3" fill="rgba(47,91,211,.25)" stroke="#333"/></svg>
+<dl><dt>크기</dt><dd>55 × 85 mm (흔한 규격) 또는 프리셋 90 × 54</dd><dt>도련</dt><dd>3 mm (인쇄 기본)</dd><dt>최소 DPI</dt><dd>300</dd><dt>뒷면</dt><dd>고정 디자인이면 ② 고정 뒷면</dd></dl>
+</div>
+<ol><li>앞면만: ③ 카드형 적용 → 크기를 55×85로 수정.</li><li>뒷면 고정: 뒷면 템플릿을 따로 만들고 ② 적용 → <code>backTemplateId</code>에 그 ID.</li><li>모서리 라운드는 생산 공정이므로 템플릿에는 그리지 않습니다.</li></ol>
+</div>
+
+<div class="prod">
+<h3>증명사진·반명함 <span class="chip warn">얼굴 가이드 없음</span></h3>
+<div class="row">
+<svg width="84" height="112" viewBox="0 0 32 42"><rect x="1" y="1" width="30" height="40" fill="rgba(47,91,211,.25)" stroke="#333"/><ellipse cx="16" cy="17" rx="8" ry="10" fill="none" stroke="var(--muted)" stroke-dasharray="1.5 1"/></svg>
+<dl><dt>크기</dt><dd>30 × 40 mm (반명함·증명 일반)</dd><dt>창</dt><dd>없음(꽉 찬 사진)</dd><dt>최소 DPI</dt><dd>300</dd><dt>옵션</dt><dd>fit ["image-full"], 흑백 끔 권장</dd></dl>
+</div>
+<ol><li>인화(미니랩) 프리셋 → 크기 수정, <code>printAreaMm</code> 삭제.</li><li>점선 얼굴 위치는 <b>지금 편집기에 표시 기능이 없습니다</b>. 안내 문구로 대신하거나 개발 요청(8절).</li><li>한 장에 여러 장(예: 8컷) 배치는 지원하지 않습니다. 매수로 주문받아 생산처에서 배치.</li></ol>
+</div>
+
+<div class="prod">
+<h3>여권사진 <span class="chip warn">얼굴 가이드 없음</span></h3>
+<div class="row">
+<svg width="84" height="108" viewBox="0 0 37 47"><rect x="1" y="1" width="35" height="45" fill="rgba(47,91,211,.25)" stroke="#333"/><ellipse cx="18.5" cy="21" rx="10" ry="16" fill="none" stroke="var(--muted)" stroke-dasharray="1.5 1"/></svg>
+<dl><dt>크기</dt><dd>35 × 45 mm</dd><dt>얼굴</dt><dd>정수리~턱 32~36 mm (외교부 규정, 확인 필요)</dd><dt>배경</dt><dd>흰색</dd><dt>최소 DPI</dt><dd>300</dd></dl>
+</div>
+<ol><li>증명사진과 같은 방식, 크기만 35×45.</li><li>규정(배경·얼굴 크기) 검사는 하지 않습니다. 반려 위험을 상품 상세에 안내.</li></ol>
+</div>
+
+<div class="prod">
+<h3>아크릴 냉장고 마그넷 (사각) <span class="chip warn">생산처 값 확인</span></h3>
+<div class="row">
+<svg width="110" height="110" viewBox="0 0 76 76"><rect x="1" y="1" width="74" height="74" fill="none" stroke="var(--bleed)" stroke-dasharray="2 1.5"/><rect x="4" y="4" width="68" height="68" rx="4" fill="rgba(47,91,211,.25)" stroke="#333"/></svg>
+<dl><dt>크기</dt><dd>예: 70 × 70 mm (생산처 규격)</dd><dt>도련</dt><dd>3 mm</dd><dt>최소 DPI</dt><dd>300</dd><dt>출력</dt><dd>단면 PDF, 재단선 표시</dd></dl>
+</div>
+<ol><li>인쇄 ① 자유 뒷면 프리셋 적용 → 뒷면 없는 단면으로 <code>sheet.faces</code> 1, 페이지 단위 1로 수정(또는 인화 프리셋을 <code>process: "digital"</code>로).</li><li>사진틀을 도련 바깥까지. 사이즈마다 세트를 하나씩 만듭니다.</li></ol>
+</div>
+
+<div class="prod">
+<h3>아크릴 키링 · 모양 마그넷 <span class="chip warn">운영 세트 없음</span></h3>
+<div class="row">
+<svg width="110" height="130" viewBox="0 0 80 96"><circle cx="40" cy="9" r="6" fill="none" stroke="#333" stroke-width="1.5"/><circle cx="40" cy="9" r="2.4" fill="#fff" stroke="#333"/><path d="M40 16 C 62 16 72 32 68 52 C 64 76 52 90 40 90 C 26 90 12 78 12 54 C 12 30 20 16 40 16 Z" fill="none" stroke="var(--bleed)" stroke-dasharray="2.5 2"/><path d="M40 22 C 58 22 64 36 61 52 C 58 72 50 82 40 82 C 29 82 19 72 19 54 C 19 34 25 22 40 22 Z" fill="rgba(47,91,211,.25)" stroke="var(--frame)"/></svg>
+<dl><dt>편집기 메뉴</dt><dd>모양컷</dd><dt>배경 제거</dt><dd>인물 / 일반(반려동물·캐릭터)</dd><dt>칼선</dt><dd>피사체 외곽 + 여백(cutSize)</dd><dt>부속</dt><dd>고리(키링)·그립·스탠드</dd></dl>
+</div>
+<ol><li>세트 「메뉴 노출」에서 <b>모양컷</b>만 켜고 사진인화·템플릿 등은 끕니다.</li><li>판형은 제품 최대 크기(예: 50 × 50 mm), 사진인화 프로파일은 쓰지 않습니다.</li><li>칼선 색·두께, 아크릴 두께 여백은 <b>생산처 칼선 규격과 맞춰야</b> 하며 운영 시험이 아직 없습니다 → 첫 세트는 시험 생산 1건 후 판매.</li></ol>
+</div>
+
+</div>
+
+<h2 id="hub">6. 허브 등록·상품 연동</h2>
+<div class="grid">
+<div class="shot">
+<div class="bar">link.storige.kr · /admin/templates (최고관리자)</div>
+<div class="body">
+<div class="fld"><span>이름</span><div>인스탁스 미니</div></div>
+<div class="fld"><span>Storige 템플릿셋 ID</span><div>6eaf0002-bcd5-48b3-8506-e0382e7b57c3</div></div>
+<div class="fld"><span>설명</span><div>54×86mm 사진인화, 사진 1장 = 1매</div></div>
+<div class="fld"><span>기본 매수</span><div>10 (상품 연동 때 '구매 1개당 매수' 기본값)</div></div>
+</div>
+</div>
+<div class="shot">
+<div class="bar">link.storige.kr · /console 상품 연동 (판매자)</div>
+<div class="body">
+<div class="fld"><span>쇼핑몰 상품·옵션</span><div>스마트스토어 「인스탁스 인화 10매」</div></div>
+<div class="fld"><span>처리 방식</span><div>편집기에서 직접 만들기</div></div>
+<div class="fld"><span>템플릿</span><div>인스탁스 미니</div></div>
+<div class="fld"><span>1개당 매수</span><div>10 (옵션명 「10매」에서 자동 인식)</div></div>
+</div>
+</div>
+</div>
+<div class="callout warn">허브는 등록할 때 세트 ID를 Storige에 확인하지 않습니다. ID 오타·비활성 세트·다른 사이트 소유 세트도 "등록했습니다"로 끝나고, <b>첫 고객이 링크를 열 때</b> 실패합니다. Storige 관리자 시험 세션으로 확인한 ID만 복사해 넣으세요.</div>
+<div class="callout warn">허브에 등록한 템플릿은 <b>모든 판매자에게 보입니다</b>. 등록 후 수정·삭제 기능이 없으므로, 이름·ID를 확인한 뒤 등록하고 잘못 등록했으면 비활성으로 끕니다.</div>
+<div class="callout warn">Storige 공개 업로드는 IP당 분당 20회 제한이 있습니다. <b>1개당 매수가 20매를 넘는 상품</b>을 열기 전에 오너 결정이 필요합니다.</div>
+
+<h2 id="check">7. 시험·점검표</h2>
+<div class="scroll"><table>
+<tr><th>단계</th><th>확인할 것</th><th>방법</th></tr>
+<tr><td>템플릿</td><td>사진틀이 창·도련에 맞는지, 고정 디자인이 잠겼는지</td><td>관리자 템플릿 편집 화면</td></tr>
+<tr><td>세트</td><td>판형 = sizes 크기, 창 좌표, 매수 상한, 옵션 첫 값(기본값)</td><td>세트 저장 후 JSON 다시 열어 확인</td></tr>
+<tr><td>편집기</td><td>빈 틀 탭 → 사진 선택(여러 장), 틀 안 사진 이동·확대, 「사진 삭제」 후 빈 틀 유지, 저해상도 경고</td><td>관리자 → 편집 세션 → 시험 세션 생성(휴대폰·PC 둘 다)</td></tr>
+<tr><td>출력</td><td>인화용 JPG 크기(300dpi 기준 mm×11.81 px), 이름의 매수, 칼선</td><td>시험 세션 완료 → 작업 결과 다운로드</td></tr>
+<tr><td>허브</td><td>등록 후 판매자 콘솔 목록에 보이는지, 옵션 매수 인식</td><td>판매자 전환으로 확인</td></tr>
+<tr><td>정리</td><td>시험 세션 삭제(48시간 후 영구 삭제)</td><td>편집 세션 관리 → 삭제</td></tr>
+</table></div>
+
+<h2 id="gaps">8. 현재 한계 (개발 요청 후보)</h2>
+<div class="scroll"><table>
+<tr><th>한계</th><th>영향 상품</th><th>지금 우회 방법</th></tr>
+<tr><td>얼굴 위치 가이드(점선 타원)·배경색 검사 없음</td><td>증명·여권</td><td>상품 상세·알림톡에 촬영 안내</td></tr>
+<tr><td>한 장에 같은 사진 여러 컷 배치 없음</td><td>증명사진 8컷 등</td><td>매수로 주문, 생산처 배치</td></tr>
+<tr><td>사이즈 여러 개를 한 세트에 못 넣음</td><td>전 상품</td><td>사이즈마다 세트 1개</td></tr>
+<tr><td>모양컷 상품 운영 시험 0건, 칼선 규격 미확정</td><td>키링·모양 마그넷</td><td>시험 생산 1건 후 판매</td></tr>
+<tr><td>허브 템플릿 수정·판매자별 공개 범위 없음</td><td>전 상품</td><td>신중 등록, 잘못되면 비활성</td></tr>
+<tr><td>휴대폰 4MB 초과 사진은 긴 변 3000px로 축소</td><td>대형 인화</td><td>소형 굿즈는 영향 거의 없음</td></tr>
+</table></div>
+
+<p class="note" style="margin-top:24px">근거: Storige 관리자 코드(<code>apps/admin/src/pages/TemplateSets/photoPrintProfilePresets.ts</code>), 편집기 모양컷(<code>apps/editor/src/tools/AppClipping.tsx</code>), 운영 인스탁스 세트 프로파일(2026-12-21 읽기 조회), 허브 <code>/admin/templates</code> 화면과 <code>docs/STORIGE_GO_LIVE_CHECKLIST.md</code>. 폴라로이드·포토카드·증명·여권·마그넷 치수는 일반 규격이며 생산처 값으로 확인해야 합니다.</p>
+
+</div>
+</body>
+</html>
