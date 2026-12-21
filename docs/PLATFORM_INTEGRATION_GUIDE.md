@@ -972,7 +972,7 @@ curl -X POST "https://api.papascompany.co.kr/api/auth/shop-session" \
 > - 두 값은 단위가 다르므로 `currentPage / pageCount` 로 진행률을 계산하지 마세요. 키가 없을 수 있는 선택 필드로 처리하세요. 가격·주문 기준값은 `editor.pricingChange`·`editor.complete` 입니다.
 > - 기존 4개 필드, 명령명, 요청-응답 유형은 같습니다. IIFE 번들(3.1) 인스턴스의 `getState()` 는 `{ready, modified, currentPage, totalPages}` 를 돌려주며, 이 변경이 들어간 번들에서는 `totalPages` 가 위 `pageCount` 와 같은 값, `currentPage` 가 위와 같은 순번입니다. 초기화가 끝나기 전(변경 이력 복원 중 포함)에는 둘 다 0 이고, 편집 대상 화면을 알 수 없으면 `currentPage` 만 0 입니다.
 
-> **완료 전 미리보기 (운영 반영 전, additive — 이벤트·payload 변경 없음):** 고객이 편집기의 「편집완료」 버튼을 누르면 편집기가 먼저 **편집한 모든 페이지를 한 화면에 보여 주고** 「이대로 완료」/「수정하러 돌아가기」를 묻습니다.
+> **완료 전 미리보기 (2026-12-09 운영 반영됨, additive — 이벤트·payload 변경 없음):** 고객이 편집기의 「편집완료」 버튼을 누르면 편집기가 먼저 **편집한 모든 페이지를 한 화면에 보여 주고** 「이대로 완료」/「수정하러 돌아가기」를 묻습니다.
 > - 「이대로 완료」를 누른 뒤부터 종전 흐름(저장 → `editor.complete`)이 그대로 진행됩니다. 그래서 버튼을 누른 때와 `editor.complete` 가 오는 때 사이에 고객 확인 시간이 끼어듭니다.
 > - 「수정하러 돌아가기」(또는 Esc·바깥 누름)는 **아무 이벤트도 보내지 않고** 편집 화면으로 돌아갑니다. 호스트는 별도 처리가 필요 없습니다.
 > - 호스트가 SDK 인스턴스의 `complete()` 로 완료를 요청하는 경로에는 미리보기가 끼지 않습니다(종전 그대로).
@@ -1809,7 +1809,7 @@ curl -X POST https://api.papascompany.co.kr/api/v1/sessions/<session-uuid>/synth
 
 → `201 { "jobId": "<job-uuid>", "revision": 2 }`(본문 없음). 대상은 템플릿셋 `pdfOutputMode='duplex-split'` 세트(`duplex-split-r<revision>`) 또는 프로파일 `output.mode='sheet-map'` 세트(`sheet-map-r<revision>`), v1.36 부터 사진인화 인화형 세트(`photo-jpeg-r<revision>` — 3.7.5a)이며 그 밖은 `422 ERR_OUTPUT_MODE_UNSUPPORTED`, 편집 완료 전이거나 편집기 산출 PDF 가 없으면 `409 ERR_SESSION_NOT_COMPLETE` 입니다. 최신 합성 잡이 진행 중이면 새 잡 없이 그 `jobId`·현재 `revision` 을 돌려줍니다. 완료는 `synthesis.completed`/`synthesis.failed` 웹훅(payload `revision`)이나 deliverables 폴링으로 받습니다.
 
-#### 3.7.6a 세션 잠금·해제 — `POST /api/v1/sessions/:id/lock` · `/unlock` (CONTRACT v1.39, 2026-12-09 추가 — 운영 반영 전)
+#### 3.7.6a 세션 잠금·해제 — `POST /api/v1/sessions/:id/lock` · `/unlock` (CONTRACT v1.39, 2026-12-09 추가 — 운영 반영됨)
 
 편집 완료는 세션을 잠그지 않습니다. 고객은 완료한 뒤에도 다시 열어 고치고 다시 완료할 수 있고, 그때마다 편집기가 새 PDF 를 만들어 `coverFileId`·`revision` 이 바뀝니다. 주문 처리를 시작하는 시점(예: 관리자가 인쇄 파일을 내려받을 때)에 호스트가 세션을 잠그면, 그 뒤 고객이 손대지 못하게 됩니다.
 
@@ -2052,8 +2052,8 @@ const { jobId, revision } = await client.sessions.synthesize(launched.sessionId)
 | POST | `/api/v1/webhooks/deliveries/{uid}/retry` | general | 수동 재발송 (소진됐거나 10분 이상 정체된 배달) |
 | POST | `/api/v1/sessions/launch` | **heavy** | **(2026-10-21 운영 반영)** 편집 세션 선생성 + 임베드 파라미터·세션 토큰 발급. 사이트 editor 키만(워커 키 403), `Idempotency-Key` 권장, 본문 256 KB 상한 (3.7.3) |
 | GET | `/api/v1/sessions/{id}/deliverables` | general | **(2026-10-21 운영 반영)** 산출물 조회 — `status`·`revision`·`product`·`calendar`·`files[]`(`auth:'api-key'\|'signed'`)·`sheets?` (3.7.4·3.7.5) |
-| POST | `/api/v1/sessions/{id}/lock` | general | **(v1.39, 운영 반영 전)** 세션 잠금 — `200 {sessionId, locked:true, lockedAt, reason}`, 멱등 (3.7.6a) |
-| POST | `/api/v1/sessions/{id}/unlock` | general | **(v1.39, 운영 반영 전)** 세션 잠금 해제 — `200 {sessionId, locked:false, lockedAt:null, reason:null}`, 멱등 (3.7.6a) |
+| POST | `/api/v1/sessions/{id}/lock` | general | **(v1.39, 운영 반영됨)** 세션 잠금 — `200 {sessionId, locked:true, lockedAt, reason}`, 멱등 (3.7.6a) |
+| POST | `/api/v1/sessions/{id}/unlock` | general | **(v1.39, 운영 반영됨)** 세션 잠금 해제 — `200 {sessionId, locked:false, lockedAt:null, reason:null}`, 멱등 (3.7.6a) |
 | POST | `/api/v1/sessions/{id}/purge` | **heavy** | **(v1.42, 운영 반영됨·사이트별 개통)** 세션 즉시 파기(복구 불가) — 본문 `{memberSeqno, reason?}`, `200 {sessionId, state, purgedAt, counts, pendingObjects}`, 멱등, 책 연결·처리 중 작업 `409 ERR_SESSION_PURGE_BLOCKED` (3.7.6b) |
 | GET | `/api/v1/sessions/{id}/purge` | general | **(v1.42, 운영 반영됨)** 파기 기록 조회 — `state:'none'\|'purged'` (3.7.6b) |
 | POST | `/api/v1/sessions/{id}/synthesize` | **heavy** | **(2026-10-21 운영 반영)** 재합성(`duplex-split`·`sheet-map` 세트) — `201 {jobId, revision}`, 미완료 `409 ERR_SESSION_NOT_COMPLETE`, 대상 아님 `422 ERR_OUTPUT_MODE_UNSUPPORTED`, 진행 중 잡 재사용 (3.7.6) |

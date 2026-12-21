@@ -538,11 +538,11 @@ editSize = { templateSet.width + bleedMm*2, templateSet.height + bleedMm*2 }
 
 ---
 
-## 합성 잡 — 워커 파일 메타 조회·duplex-split 회차 키·`sheet-map` 모드 (2026-10-18~19, 브랜치 `p1-calendar-2026-10-17` 전용 — master 미병합·운영 미반영)
+## 합성 잡 — 워커 파일 메타 조회·duplex-split 회차 키·`sheet-map` 모드 (2026-10-18~19 — CONTRACT v1.24, 2026-10-21 운영 반영, master `11383962`)
 
 > 코드(브랜치 `9be4c37c`): 워커 `apps/worker/src/processors/synthesis.processor.ts` — `FileRecord`(`:136-146`)·mode 분기(`:184-205`)·`handleSheetMapSynthesis()`(`:1812-2098`)·`getFileById()`(`:2210-2225`) · 입력 검증 `apps/worker/src/processors/sheet-map-input.ts` `assertSheetMapJobInput()`(`:37-110`) / api `apps/api/src/edit-sessions/edit-sessions.service.ts` — request_id 헬퍼(`:143-157`)·완료 회차 +1(`:1595-1596`)·`applyPdfOutputMode()` sheet-map 분기(`:1817-1849`)·duplex-split 분기(`:1853-1886`)·파트너 v1 재합성 `requestDuplexSplitResynthesis()`(`:1950-1976`)·`requestSheetMapResynthesis()`(`:1980-2032`)·`prepareResynthesis()`(`:2037-2064`) · 시트 맵 `edit-sessions/sheet-map.ts` `buildSheetMap()`·`assertSheetMapCoversPages()` · 잡 생성 `worker-jobs/worker-jobs.service.ts` `createSheetMapJob()`(`:2926-3066`) · 킬스위치 `config/feature-flags.ts` `isSheetMapOutputEnabled()`(`:281-291`). 계약: CONTRACT_FREEZE v1.23(§1-B `GET /files/:id/external` 행, §1-D 런처 3라우트·웹훅 `revision`)·v1.24(§1-B `sheet-map` 행). 배포 절차(준비·미실행): DEPLOYMENT 「P2-b 런처(파트너 v1 `sessions`)·합성 파일 메타 조회 배포 절차」「P2-c 시트 맵 출력(worker `sheet-map` 모드) 배포 절차」. 계획·결함 기록: `docs/P2_PRODUCT_MODE_PLAN_2026-10-18.md` §1·§7.
 
-> ⚠️ 이 절의 동작은 커밋 `f43cb99e`(P2-a/b)·`9be4c37c`(P2-c)에만 있고 **운영 워커·api 는 `af900212`** 다. 운영 반영 전까지 운영의 합성 잡은 종전 동작(합성 입력 오류·재시도 규칙 등 CONTRACT_FREEZE v1.10/v1.11)을 따른다.
+> 이 절의 동작(커밋 `f43cb99e` P2-a/b·`9be4c37c` P2-c)은 2026-10-21 master `11383962` 로 운영에 반영됐다(CONTRACT_FREEZE v1.24). 아래 「운영 실측」은 반영 전 2026-10-18 기록이다.
 
 ### 운영 실측 (2026-10-18, 읽기 전용)
 
