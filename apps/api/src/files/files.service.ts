@@ -1,6 +1,7 @@
 import {
   Injectable,
   BadRequestException,
+  ForbiddenException,
   NotFoundException,
   ServiceUnavailableException,
   Logger,
@@ -374,6 +375,27 @@ export class FilesService {
   }
 
   /**
+   * 삭제·만료 예약 전용 대조 — 조회 규칙(assertSiteAccess)에 더해 소유 사이트가 기록된 파일만 허용한다.
+   * 소유 사이트가 NULL 인 확정(ready) 파일은 403 FILE_SITE_UNASSIGNED. 404 는 호출자가 '이미 삭제됨'으로
+   * 처리하는 계약이라, 남아 있는 파일에 404 를 주지 않는다.
+   * 업로드 미완료(pending)·실패(failed) 파일은 발급 시점에 사이트를 알 수 없으므로 종전대로 허용한다
+   * (업로드 실패 후 호출자의 정리 경로).
+   */
+  private assertSiteOwnsForRemoval(
+    file: FileEntity,
+    caller?: { siteId?: string; role?: string },
+  ): void {
+    this.assertSiteAccess(file, caller);
+    if (!caller || caller.role === 'worker' || file.siteId) return;
+    if (file.status === 'pending' || file.status === 'failed') return;
+    throw new ForbiddenException({
+      code: 'FILE_SITE_UNASSIGNED',
+      message: '소유 사이트가 기록되지 않은 파일은 사이트 키로 삭제하거나 만료를 예약할 수 없습니다.',
+      details: { fileId: file.id },
+    });
+  }
+
+  /**
    * @deprecated 런타임 호출처 없음. 다운로드/서빙은 전부 `getFileStream`(전체버퍼
    * 미적재)을 쓴다. 동일 권한경계(findById+assertSiteAccess)가 두 벌로 남아 드리프트 위험이
    * 있으니, 권한·라우팅 변경 시 반드시 getFileStream 을 정본으로 보고 이 메서드는 제거를 검토할 것.
@@ -482,7 +504,7 @@ export class FilesService {
     caller?: { siteId?: string; role?: string },
   ): Promise<void> {
     const file = await this.findById(id);
-    this.assertSiteAccess(file, caller);
+    this.assertSiteOwnsForRemoval(file, caller);
     await this.hardDeleteEntity(file);
   }
 
@@ -580,7 +602,7 @@ export class FilesService {
     caller?: { siteId?: string; role?: string },
   ): Promise<FileEntity> {
     const file = await this.findById(id);
-    this.assertSiteAccess(file, caller);
+    this.assertSiteOwnsForRemoval(file, caller);
     file.expiresAt = expiresAt;
     return this.fileRepository.save(file);
   }

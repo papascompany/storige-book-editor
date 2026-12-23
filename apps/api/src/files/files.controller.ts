@@ -851,6 +851,7 @@ export class FilesController {
   @ApiOperation({ summary: '파일 하드 삭제 (외부 API Key 인증) — 보존정책/주문이행 후 정리' })
   @ApiResponse({ status: 200, description: '삭제 완료' })
   @ApiResponse({ status: 401, description: 'Invalid API key' })
+  @ApiResponse({ status: 403, description: '소유 사이트가 기록되지 않은 파일(FILE_SITE_UNASSIGNED)' })
   @ApiResponse({ status: 404, description: '파일을 찾을 수 없음' })
   async deleteFileExternal(
     @Param('id', ParseUUIDPipe) id: string,
@@ -874,6 +875,7 @@ export class FilesController {
   @ApiResponse({ status: 200, description: '예약 완료', type: FileResponseDto })
   @ApiResponse({ status: 400, description: '잘못된 expiresAt' })
   @ApiResponse({ status: 401, description: 'Invalid API key' })
+  @ApiResponse({ status: 403, description: '소유 사이트가 기록되지 않은 파일(FILE_SITE_UNASSIGNED)' })
   @ApiResponse({ status: 404, description: '파일을 찾을 수 없음' })
   async setFileExpiryExternal(
     @Param('id', ParseUUIDPipe) id: string,

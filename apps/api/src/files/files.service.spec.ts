@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { FilesService } from './files.service';
 import { FileEntity, FileType } from './entities/file.entity';
 import { ObjectStorageService } from '../storage/object-storage.service';
@@ -84,6 +84,60 @@ describe('FilesService (Phase 0 safety net)', () => {
     fileRepository = module.get(getRepositoryToken(FileEntity));
     objectStorage = module.get(ObjectStorageService);
     jest.clearAllMocks();
+  });
+
+  describe('삭제·만료 예약 — 소유 사이트 대조', () => {
+    const storedFile = (siteId: string | null, status: FileEntity['status'] = 'ready'): FileEntity =>
+      ({ ...fileWithSite(siteId), status, storageBackend: 's3', storageKey: 'uploads/x.pdf' }) as FileEntity;
+    const later = new Date('2027-01-01T00:00:00Z');
+    const actions: Array<[string, (caller?: { siteId?: string; role?: string }) => Promise<unknown>]> = [
+      ['hardDelete', (caller) => service.hardDelete('id', caller)],
+      ['setExpiry(날짜)', (caller) => service.setExpiry('id', later, caller)],
+      ['setExpiry(null)', (caller) => service.setExpiry('id', null, caller)],
+    ];
+    let removeEntity: jest.SpyInstance;
+
+    beforeEach(() => {
+      removeEntity = jest.spyOn(service, 'hardDeleteEntity').mockResolvedValue({ thumbnails: 0 });
+    });
+    const touched = () => removeEntity.mock.calls.length + fileRepository.save.mock.calls.length;
+
+    describe.each(actions)('%s', (_name, run) => {
+      it('소유 사이트가 NULL 인 확정 파일은 403 FILE_SITE_UNASSIGNED — 아무것도 바꾸지 않는다', async () => {
+        fileRepository.findOne.mockResolvedValue(storedFile(null));
+        const err = await run({ siteId: 'site-A', role: 'editor' }).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(ForbiddenException);
+        expect((err as ForbiddenException).getResponse()).toMatchObject({ code: 'FILE_SITE_UNASSIGNED' });
+        expect(touched()).toBe(0);
+      });
+
+      it('다른 사이트 파일은 종전대로 404', async () => {
+        fileRepository.findOne.mockResolvedValue(storedFile('site-A'));
+        await expect(run({ siteId: 'site-B' })).rejects.toThrow(NotFoundException);
+        expect(touched()).toBe(0);
+      });
+
+      it('자기 사이트 파일은 처리한다', async () => {
+        fileRepository.findOne.mockResolvedValue(storedFile('site-A'));
+        await run({ siteId: 'site-A' });
+        expect(touched()).toBe(1);
+      });
+
+      it.each(['pending', 'failed'] as const)('업로드 %s 파일은 사이트가 NULL 이어도 처리한다', async (status) => {
+        fileRepository.findOne.mockResolvedValue(storedFile(null, status));
+        await run({ siteId: 'site-A' });
+        expect(touched()).toBe(1);
+      });
+
+      it.each([
+        ['worker 역할', { siteId: 'site-A', role: 'worker' }],
+        ['내부 호출(caller 없음)', undefined],
+      ])('%s 은 대조하지 않는다', async (_label, caller) => {
+        fileRepository.findOne.mockResolvedValue(storedFile(null));
+        await run(caller);
+        expect(touched()).toBe(1);
+      });
+    });
   });
 
   describe('thumbnail 테넌트 격리 (P0-3)', () => {
