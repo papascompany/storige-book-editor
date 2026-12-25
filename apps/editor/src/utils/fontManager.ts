@@ -76,6 +76,29 @@ export const loadFonts = async (): Promise<LibraryFont[]> => {
 }
 
 /**
+ * 폰트 목록을 조회하고 기본 폰트 파일을 미리 받는다.
+ *
+ * FontPlugin 은 기본 폰트를 항상 로드하므로 받는 양은 늘지 않고 시작 시점만 앞당겨진다.
+ * 이후 @font-face 가 같은 URL 을 요청하면 브라우저가 이 응답을 재사용한다
+ * (재사용 조건: 같은 URL + crossorigin=anonymous).
+ */
+export const preloadDefaultFont = async (): Promise<void> => {
+  await loadFonts()
+  const font = findFontByName(DEFAULT_FONT_FAMILY)
+  if (!font?.fileUrl) return
+  const href = resolveStorageUrl(font.fileUrl)
+  const exists = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel="preload"][as="font"]'))
+    .some((el) => el.getAttribute('href') === href)
+  if (exists) return
+  const link = document.createElement('link')
+  link.rel = 'preload'
+  link.as = 'font'
+  link.crossOrigin = 'anonymous'
+  link.setAttribute('href', href)
+  document.head.appendChild(link)
+}
+
+/**
  * 폰트 목록 반환
  */
 export const getFontList = (): LibraryFont[] => fontList

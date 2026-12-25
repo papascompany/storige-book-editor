@@ -2,6 +2,8 @@ import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { visualizer } from 'rollup-plugin-visualizer'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
+import { embedPreloadPlugin } from './vite-plugins/embedPreload'
+import { isUnusedPdfOptional, isPdfOnlyDependency } from './vite-plugins/pdfOnlyDependencies'
 import fs from 'fs'
 import path from 'path'
 
@@ -118,6 +120,10 @@ export default defineConfig(({ mode, command }) => {
     base,
     plugins: [
     react(),
+    // /embed 로 열릴 때 편집 화면 청크를 진입 청크와 동시에 받게 한다(라이브러리 빌드 제외)
+    ...(isLibraryBuild
+      ? []
+      : [embedPreloadPlugin(process.env.VITE_API_BASE_URL || envFile.VITE_API_BASE_URL)]),
     // ANALYZE=1 일 때만 — dist 에 남으면 프로덕션에 그대로 공개된다(§소스맵 정책 주석 참조)
     ...(analyzeBundle
       ? [
@@ -214,6 +220,11 @@ export default defineConfig(({ mode, command }) => {
             manualChunks: (id) => {
               // Vendor chunks - large libraries separated for better caching
               if (id.includes('node_modules')) {
+                // jspdf 의 선택 의존(html2canvas·canvg·dompurify)은 우리가 쓰지 않는 기능에서만 동적으로
+                // 불린다 → 이름을 지정하지 않고 자동 분할에 맡긴다. 아래 'vendor' 로 떨어지면 첫 화면에서 받게 된다.
+                if (isUnusedPdfOptional(id)) return undefined
+                // PDF 생성·글자 외곽선 전용 의존 — 완료할 때만 쓰므로 첫 화면 'vendor' 에서 뺀다.
+                if (isPdfOnlyDependency(id)) return 'vendor-pdf'
                 // React ecosystem
                 if (id.includes('react') || id.includes('react-dom') || id.includes('react-router')) {
                   return 'vendor-react'

@@ -41,6 +41,7 @@ import { useCanvasContainerSizeSync } from './hooks/useCanvasContainerSizeSync'
 import { useSnapSettingsSync } from './hooks/useSnapSettingsSync'
 import { useObjectOutOfTrimToast, useSafeZoneWarningToast, useImageLowDpiToast, useFontSubstitutionToast } from './hooks/useCoverRegion'
 import { createCanvas, safeDisposeCanvas, CanvasInitCancelledError } from './utils/createCanvas'
+import { preloadDefaultFont } from './utils/fontManager'
 import { buildSpreadSnapshots } from './utils/buildSpreadSnapshots'
 import {
   asNonNegativeNumber,
@@ -1170,6 +1171,10 @@ function EmbeddedEditor({
           console.warn('[EmbeddedEditor] useAuthStore.setToken 실패(비차단):', describeError(authErr))
         }
         // ========== 인증 설정 완료 ==========
+
+        // 폰트는 캔버스 생성 뒤에야 요청되고 텍스트를 그리기 전에 기다린다 — 세션·템플릿을 조회하는
+        // 동안 미리 받아 그 대기를 줄인다(실패해도 기존 로드 경로가 그대로 처리).
+        void preloadDefaultFont()
 
         // Clean up existing canvas
         const container = document.getElementById('canvas-containers')
