@@ -525,6 +525,9 @@ class ServicePlugin extends PluginBase {
 
           // 모든 폰트 로드 대기 (allSettled — 일부 실패해도 전체 진행)
           await Promise.allSettled(fontLoadPromises)
+          // 분할 폰트: 이 시안이 쓰는 글자 조각(한자 등)까지 받은 뒤 그린다
+          const parsedJson = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr
+          await fontPlugin.ensureTextGlyphs(parsedJson?.objects ?? [])
           dlog('font', '✅ 모든 폰트 리소스 로드 완료')
         }
 
@@ -735,6 +738,8 @@ class ServicePlugin extends PluginBase {
           const fontPlugin = this._editor.getPlugin<FontPlugin>('FontPlugin')
           dlog('font', '🔍 fontPlugin:', fontPlugin, 'validateTextGlyphs 존재:', typeof fontPlugin?.validateTextGlyphs)
           
+          await fontPlugin?.prepareTextForExport?.(canvases)
+
           if (fontPlugin && typeof fontPlugin.validateTextGlyphs === 'function') {
             console.log('🔍 PDF 저장 전 글리프 검증 시작...')
             

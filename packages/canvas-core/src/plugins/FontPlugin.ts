@@ -7,6 +7,7 @@ import { convertSvgTextToPath, OpenTypeFontResolver } from '../converters/svgTex
 import { validateTextGlyphs as validateGlyphs } from '../converters/validateGlyphs'
 import { dlog, dwarn } from '../utils/debugLog'
 import { resolveFontFamily, type FontFamilyResolution } from './fontFamilyResolve'
+import { buildFontFaceCss, collectTextByFamily, type FontWebSource } from './fontWebSources'
 
 /**
  * 미등록 폰트 패밀리가 기본 폰트로 대체될 때 Editor 로 발행되는 이벤트 payload.
@@ -23,7 +24,10 @@ export const FONT_SUBSTITUTED_EVENT = 'fontSubstituted'
 // FontSource 인터페이스 정의 (src 사용)
 interface FontSource {
   name: string
+  /** 원본 파일 — PDF 외곽선은 항상 이 파일을 쓴다 */
   src: string
+  /** 화면용 분할 WOFF2(첫 항목 = 기본 글자). 없으면 src 를 화면에도 쓴다 */
+  webSources?: FontWebSource[]
 }
 
 // 한글 유니코드 정규화 함수들
@@ -81,6 +85,9 @@ const createNormalizedTestText = (): string => {
   return testTexts.map((text) => normalizeToNFD(text)).join('')
 }
 
+/** 분할 폰트의 기본 조각에 반드시 들어 있는 글자 */
+const BASE_TEST_TEXT = 'ABCabc123가나다라마'
+
 // 폰트 매칭 함수 (NFD/NFC 교차 비교)
 const findFontVariantMatch = (targetName: string, loadedFonts: Map<string, any>): string | null => {
   const targetVariants = getNormalizedVariants(targetName)
@@ -134,6 +141,12 @@ class FontPlugin extends PluginBase {
   // 기본 폰트로 대체된 요청 패밀리 → 적용 폰트. 이벤트는 패밀리당 1회만 발행하고,
   // 늦게 구독하는 편집기(ready 이후)가 지난 대체 내역을 재생할 수 있게 보관한다.
   private substitutions = new Map<string, string>()
+  // 글자 범위별로 나눠 받는 패밀리(정규화 이름). 나머지 폰트는 종전 경로 그대로다.
+  private splitFamilies = new Set<string>()
+  private readonly onFontsLoaded = (event: Event): void => this.handleFontsLoaded(event)
+  private readonly onTextEvent = (event: fabric.IEvent): void => {
+    if (event.target) void this.ensureTextGlyphs([event.target])
+  }
 
   constructor(
     canvas: fabric.Canvas,
@@ -147,6 +160,14 @@ class FontPlugin extends PluginBase {
     // woff2ToTtf 호출에 사용할 API 베이스 URL 저장 (끝의 슬래시 제거).
     this.apiBaseUrl = apiBaseUrl?.replace(/\/$/, '') || undefined
     this.defaultFontName = defaultFont
+    for (const font of fontList) {
+      if (font.webSources && font.webSources.length > 1) this.splitFamilies.add(normalizeFontName(font.name))
+    }
+    if (this.splitFamilies.size > 0 && document.fonts) {
+      document.fonts.addEventListener?.('loadingdone', this.onFontsLoaded)
+      canvas.on('text:changed', this.onTextEvent)
+      canvas.on('object:added', this.onTextEvent)
+    }
 
     dlog('font', 'create fonts', fontList.length)
     this.createFontCSS(fontList)
@@ -157,6 +178,90 @@ class FontPlugin extends PluginBase {
       .catch((err) => {
         console.error('초기 폰트 로딩 실패:', err)
       })
+  }
+
+  dispose(): void {
+    if (this.splitFamilies.size > 0) {
+      document.fonts?.removeEventListener?.('loadingdone', this.onFontsLoaded)
+      this._canvas.off('text:changed', this.onTextEvent)
+      this._canvas.off('object:added', this.onTextEvent)
+    }
+    super.dispose()
+  }
+
+  /** 나중에 받은 글자 조각이 도착하면, 대체 글꼴 폭으로 재 둔 텍스트를 다시 재고 그린다. */
+  private handleFontsLoaded(event: Event): void {
+    const faces = (event as Event & { fontfaces?: FontFace[] }).fontfaces ?? []
+    const families = new Set<string>()
+    for (const face of faces) {
+      const family = normalizeFontName(face.family.replace(/^["']|["']$/g, ''))
+      if (this.splitFamilies.has(family)) families.add(family)
+    }
+    if (families.size > 0) this.remeasureTexts(families, this._canvas)
+  }
+
+  private remeasureTexts(families: Set<string>, canvas: fabric.Canvas): void {
+    // fabric 은 글자 폭을 패밀리별로 캐시한다 — 비우지 않으면 대체 글꼴의 폭이 계속 쓰인다.
+    // 객체에는 NFC·NFD 어느 쪽 이름도 올 수 있어 두 표기를 모두 비운다.
+    families.forEach((family) => getNormalizedVariants(family).forEach((name) => fabric.util.clearFabricFontCache(name)))
+    let changed = false
+    const visit = (obj: fabric.Object): boolean => {
+      let touched = false
+      const children = (obj as fabric.Group)._objects
+      if (Array.isArray(children)) {
+        for (const child of children) touched = visit(child) || touched
+      } else if (Array.from(collectTextByFamily([obj]).keys()).some((name) => families.has(normalizeFontName(name)))) {
+        ;(obj as fabric.Text).initDimensions()
+        obj.setCoords()
+        touched = true
+      }
+      if (touched) {
+        obj.dirty = true
+        changed = true
+      }
+      return touched
+    }
+    canvas.getObjects().forEach(visit)
+    if (changed) canvas.requestRenderAll()
+  }
+
+  /**
+   * 텍스트에 쓰인 글자의 폰트 조각을 받는다. 분할 폰트가 아니거나 이미 받았으면 즉시 끝난다.
+   * @returns 새로 받은 패밀리
+   */
+  public async ensureTextGlyphs(objects: readonly unknown[], timeoutMs = 5000): Promise<Set<string>> {
+    const loaded = new Set<string>()
+    if (this.splitFamilies.size === 0 || !document.fonts) return loaded
+    const jobs: Promise<void>[] = []
+    collectTextByFamily(objects).forEach((text, name) => {
+      const family = normalizeFontName(this.resolveFontFamily(name).family)
+      if (!this.splitFamilies.has(family)) return
+      const spec = `40px "${family}"`
+      if (document.fonts.check(spec, text)) return
+      jobs.push(
+        document.fonts.load(spec, text).then(
+          () => void loaded.add(family),
+          (err) => dwarn('font', `글자 조각 로드 실패: ${family}`, err),
+        ),
+      )
+    })
+    if (jobs.length === 0) return loaded
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      Promise.all(jobs),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs)
+      }),
+    ])
+    clearTimeout(timer)
+    return loaded
+  }
+
+  /** PDF 저장 직전 — 모든 글자 조각을 받고 글자 폭을 원본 폰트 기준으로 맞춘다. */
+  public async prepareTextForExport(canvases: fabric.Canvas[]): Promise<void> {
+    if (this.splitFamilies.size === 0) return
+    const loaded = await this.ensureTextGlyphs(canvases.flatMap((c) => c.getObjects()), 15000)
+    if (loaded.size > 0) canvases.forEach((canvas) => this.remeasureTexts(loaded, canvas))
   }
 
   // WASM 경로 설정자 제거
@@ -212,7 +317,8 @@ class FontPlugin extends PluginBase {
 
     try {
       // 1. 네이티브 API로 폰트 로드 요청
-      const testText = createNormalizedTestText()
+      // 분할 폰트는 기본 글자 조각만 시험한다 — 한자를 넣으면 쓰지 않는 조각까지 받는다.
+      const testText = this.splitFamilies.has(fontName) ? BASE_TEST_TEXT : createNormalizedTestText()
       const fontSpec = `40px "${fontName}"`
 
       await document.fonts.load(fontSpec, testText)
@@ -767,15 +873,7 @@ class FontPlugin extends PluginBase {
           this.fontUrlByName.set(variant, item.src)
         }
 
-        code += `
-      @font-face {
-        font-family: '${serverFontName}';
-        src: url('${item.src}') format('woff2');
-        font-display: swap;
-        font-style: normal;
-        font-weight: normal;
-      }
-      `
+        code += buildFontFaceCss(serverFontName, item.src, item.webSources)
       })
 
       if (!code) {

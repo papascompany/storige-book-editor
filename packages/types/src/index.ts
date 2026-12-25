@@ -704,6 +704,8 @@ export interface LibraryFont {
   name: string;
   fileUrl: string;
   fileFormat: 'ttf' | 'otf' | 'woff' | 'woff2';
+  /** 화면용 분할 WOFF2(첫 항목 = 바로 받는 기본 글자). 없으면 fileUrl 원본을 쓴다. */
+  webSources?: { url: string; unicodeRange?: string }[] | null;
   isActive: boolean;
   createdAt: Date;
 }

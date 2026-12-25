@@ -21,6 +21,13 @@ export class LibraryFont {
   @Column({ name: 'file_format', type: 'varchar', length: 50, nullable: true })
   fileFormat: string | null;
 
+  /**
+   * 화면용 분할 WOFF2 목록. 첫 항목은 바로, 나머지는 해당 글자를 쓸 때만 받는다.
+   * NULL 이면 편집기가 fileUrl 원본을 쓴다. PDF 외곽선은 항상 fileUrl 을 쓴다.
+   */
+  @Column({ name: 'web_sources', type: 'json', nullable: true })
+  webSources: { url: string; unicodeRange?: string }[] | null;
+
   @Column({ name: 'is_active', type: 'boolean', default: true })
   isActive: boolean;
 

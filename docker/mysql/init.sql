@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS library_fonts (
   name        VARCHAR(255) NOT NULL,
   file_url    VARCHAR(500) NOT NULL,
   file_format VARCHAR(50),
+  web_sources JSON NULL DEFAULT NULL COMMENT '화면용 분할 폰트 목록(NULL=원본 사용)',
   is_active   BOOLEAN DEFAULT TRUE,
   created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_libfont_active (is_active)

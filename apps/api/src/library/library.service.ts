@@ -100,6 +100,10 @@ export class LibraryService {
   ): Promise<LibraryFont> {
     const font = await this.findOneFont(id);
     if (scope) assertSiteInScope(scope, font.siteId);
+    // 원본이 바뀌면 이전 원본에서 만든 화면용 분할 파일을 더 쓰지 않는다(화면·PDF 글자 불일치 방지).
+    if (updateFontDto.fileUrl !== undefined && updateFontDto.fileUrl !== font.fileUrl) {
+      font.webSources = null;
+    }
     Object.assign(font, updateFontDto);
     return await this.fontRepository.save(font);
   }

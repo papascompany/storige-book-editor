@@ -66,6 +66,17 @@ describe('LibraryService - woff2ToTtf', () => {
     service = module.get<LibraryService>(LibraryService);
   });
 
+  it('원본 파일이 바뀌면 화면용 분할 파일을 비우고, 이름만 바뀌면 유지한다', async () => {
+    const webSources = [{ url: '/storage/library/a.base.woff2' }];
+    const font = { id: 'f', name: 'A', fileUrl: '/storage/library/a.otf', webSources } as LibraryFont;
+    jest.spyOn(service, 'findOneFont').mockResolvedValue(font);
+
+    await service.updateFont('f', { name: 'B', fileUrl: '/storage/library/a.otf' });
+    expect(font.webSources).toBe(webSources);
+    await service.updateFont('f', { fileUrl: '/storage/library/b.otf' });
+    expect(font.webSources).toBeNull();
+  });
+
   it('converts a woff2 from an allowed host into a TTF buffer', async () => {
     const ttf = Buffer.from('OTTO-ttf-bytes');
     mockedAxiosGet.mockResolvedValue({ status: 200, data: fakeWoff2() });

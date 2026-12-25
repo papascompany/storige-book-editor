@@ -30,6 +30,14 @@ export const resolveStorageUrl = (url: string): string => {
   return url
 }
 
+/** 화면용 분할 폰트의 URL 을 절대 URL 로 바꾼다. 등록이 없으면 undefined(원본 사용). */
+export const resolveWebSources = (
+  font: Pick<LibraryFont, 'webSources'>,
+): { src: string; unicodeRange?: string }[] | undefined => {
+  if (!Array.isArray(font.webSources) || font.webSources.length === 0) return undefined
+  return font.webSources.map(({ url, unicodeRange }) => ({ src: resolveStorageUrl(url), unicodeRange }))
+}
+
 // 폰트 목록 (API에서 로드)
 let fontList: LibraryFont[] = []
 let isLoaded = false
@@ -86,7 +94,8 @@ export const preloadDefaultFont = async (): Promise<void> => {
   await loadFonts()
   const font = findFontByName(DEFAULT_FONT_FAMILY)
   if (!font?.fileUrl) return
-  const href = resolveStorageUrl(font.fileUrl)
+  // 분할 폰트는 첫 파일(기본 글자)만 미리 받는다 — 나머지는 해당 글자를 쓸 때 받는다.
+  const href = resolveWebSources(font)?.[0].src ?? resolveStorageUrl(font.fileUrl)
   const exists = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel="preload"][as="font"]'))
     .some((el) => el.getAttribute('href') === href)
   if (exists) return
@@ -96,6 +105,24 @@ export const preloadDefaultFont = async (): Promise<void> => {
   link.crossOrigin = 'anonymous'
   link.setAttribute('href', href)
   document.head.appendChild(link)
+}
+
+const ORIGINAL_FONT_DELAY_MS = 3000
+
+/**
+ * 분할된 기본 폰트의 원본을 편집기가 열린 뒤 뒤에서 받아 둔다.
+ * PDF 외곽선은 원본을 쓰므로, 미리 받아 두지 않으면 편집 완료 때 원본을 기다리게 된다.
+ * 응답은 브라우저 캐시에만 남긴다. 실패해도 완료 때 다시 받으므로 무시한다.
+ */
+export const prefetchOriginalDefaultFont = (delayMs = ORIGINAL_FONT_DELAY_MS): void => {
+  const font = findFontByName(DEFAULT_FONT_FAMILY)
+  if (!font?.fileUrl || !resolveWebSources(font)) return
+  const init: RequestInit & { priority?: 'low' } = { priority: 'low' }
+  setTimeout(() => {
+    fetch(resolveStorageUrl(font.fileUrl), init)
+      .then((res) => res.arrayBuffer())
+      .catch(() => undefined)
+  }, delayMs)
 }
 
 /**

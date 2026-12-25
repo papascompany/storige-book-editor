@@ -543,6 +543,7 @@ class TemplatePlugin extends PluginBase {
         })
       )
     )
+    await fontPlugin.ensureTextGlyphs(objects)
   }
 
   async readSVGFromFile(file: File): Promise<string> {

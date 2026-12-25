@@ -62,7 +62,7 @@ import { useSettingsStore } from '@/stores/useSettingsStore'
 import { bindLowResBadge } from '@/utils/lowResPhotos'
 import { innerSpecToPlaceholderSpec } from '@/utils/photobookSpread'
 import { bindPrintExcludeOverlay } from '@/utils/printExcludeOverlay'
-import { DEFAULT_FONT_FAMILY, loadFonts, getFontList, resolveStorageUrl } from '@/utils/fontManager'
+import { DEFAULT_FONT_FAMILY, loadFonts, getFontList, resolveStorageUrl, resolveWebSources } from '@/utils/fontManager'
 import { apiClient } from '@/api/client'
 import type { fabric } from 'fabric'
 
@@ -398,6 +398,7 @@ export function registerCanvasPlugins(
   const fontListForPlugin = getFontList().map((font) => ({
     name: font.name,
     src: resolveStorageUrl(font.fileUrl),
+    webSources: resolveWebSources(font),
   }))
 
   // woff2ToTtf 변환은 NestJS API 에서 수행하므로 API 베이스 URL 을 주입한다.

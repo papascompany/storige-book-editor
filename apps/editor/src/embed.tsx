@@ -41,7 +41,7 @@ import { useCanvasContainerSizeSync } from './hooks/useCanvasContainerSizeSync'
 import { useSnapSettingsSync } from './hooks/useSnapSettingsSync'
 import { useObjectOutOfTrimToast, useSafeZoneWarningToast, useImageLowDpiToast, useFontSubstitutionToast } from './hooks/useCoverRegion'
 import { createCanvas, safeDisposeCanvas, CanvasInitCancelledError } from './utils/createCanvas'
-import { preloadDefaultFont } from './utils/fontManager'
+import { prefetchOriginalDefaultFont, preloadDefaultFont } from './utils/fontManager'
 import { buildSpreadSnapshots } from './utils/buildSpreadSnapshots'
 import {
   asNonNegativeNumber,
@@ -2165,6 +2165,7 @@ function EmbeddedEditor({
           ...(orientationMismatch ? { orientationMismatch } : {}),
           ...(templateSetMismatch ? { templateSetMismatch } : {}),
         })
+        prefetchOriginalDefaultFont()
       } catch (err) {
         if (err instanceof CanvasInitCancelledError) {
           // StrictMode 이중 마운트/라우트 전환으로 교체된 초기화 — 정상 중단.

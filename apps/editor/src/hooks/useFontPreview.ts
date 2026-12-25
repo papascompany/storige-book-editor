@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import type { LibraryFont } from '@storige/types'
 import type { FontSource } from '@/utils/fontManager'
-import { resolveStorageUrl } from '@/utils/fontManager'
+import { resolveStorageUrl, resolveWebSources } from '@/utils/fontManager'
 
 // Simple logger for font preview
 // ⚠️ info 는 간접 참조(객체 메서드)라 빌드의 pure(console.log) 제거가 닿지 않는다 →
@@ -93,7 +93,10 @@ export const loadFont = async (font: LibraryFont | FontSource): Promise<boolean>
   loadingFonts.add(fontName)
 
   try {
-    const fontFace = new FontFace(fontName, `url(${fontUrl})`)
+    const base = 'fileUrl' in font ? resolveWebSources(font)?.[0] : undefined
+    const fontFace = base
+      ? new FontFace(fontName, `url(${base.src})`, base.unicodeRange ? { unicodeRange: base.unicodeRange } : {})
+      : new FontFace(fontName, `url(${fontUrl})`)
     const loadedFont = await fontFace.load()
     document.fonts.add(loadedFont)
     loadedFonts.add(fontName)

@@ -56,6 +56,29 @@ describe('preloadDefaultFont', () => {
     expect(links()[0].getAttribute('as')).toBe('font')
   })
 
+  it('분할 폰트는 첫 조각만 미리 받고, 원본은 편집기가 열린 뒤 따로 받는다', async () => {
+    const { preloadDefaultFont, prefetchOriginalDefaultFont, DEFAULT_FONT_FAMILY } = await import('./fontManager')
+    const fetchMock = vi.fn().mockResolvedValue({ arrayBuffer: async () => new ArrayBuffer(0) })
+    vi.stubGlobal('fetch', fetchMock)
+    vi.useFakeTimers()
+    try {
+      getFonts.mockResolvedValue([{
+        name: DEFAULT_FONT_FAMILY,
+        fileUrl: 'https://files.example.test/a.otf',
+        webSources: [{ url: 'https://files.example.test/base.woff2' }, { url: 'https://files.example.test/han.woff2' }],
+      }])
+      await preloadDefaultFont()
+      expect(links().map((el) => el.getAttribute('href'))).toEqual(['https://files.example.test/base.woff2'])
+      prefetchOriginalDefaultFont(10)
+      expect(fetchMock).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(10)
+      expect(fetchMock.mock.calls[0][0]).toBe('https://files.example.test/a.otf')
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('목록 조회가 실패하거나 기본 폰트가 없으면 아무것도 하지 않는다', async () => {
     const { preloadDefaultFont } = await import('./fontManager')
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
