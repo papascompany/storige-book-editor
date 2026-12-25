@@ -1990,8 +1990,8 @@ const { jobId, revision } = await client.sessions.synthesize(launched.sessionId)
 | GET | `/api/files/:id/external` | X-API-Key + site 대조 | **(2026-10-21 운영 반영, v1.23)** 파일 메타 조회(`GET /api/files/:id` 와 같은 응답). 사이트 대조는 `download/external` 과 같음. 주 용도는 내부 워커의 합성 파일 메타 조회이며 사이트 키 호출은 선택 |
 | GET | `/api/files/:id/raw` | @Public (이미지 전용) | 이미지 인라인 공개 표시 (PDF 거부) |
 | GET | `/api/files/:id/thumbnail` | X-API-Key + site 대조 | PDF 썸네일 PNG (`?page=`, `?width=`) — 2026-07-03 인증 전환(구 @Public) |
-| DELETE | `/api/files/:id/external` | X-API-Key + site 대조 | 외부 테넌트 하드삭제 — 소유 사이트가 기록되지 않은 파일은 `403 FILE_SITE_UNASSIGNED`(파일은 남음, v1.43, 운영 반영 전) |
-| POST | `/api/files/:id/expiry/external` | X-API-Key + site 대조 | 만료 예약 / 영구복원 — 소유 사이트가 기록되지 않은 파일은 `403 FILE_SITE_UNASSIGNED`(파일은 남음, v1.43, 운영 반영 전) |
+| DELETE | `/api/files/:id/external` | X-API-Key + site 대조 | 외부 테넌트 하드삭제 — 소유 사이트가 기록되지 않은 파일은 `403 FILE_SITE_UNASSIGNED`(파일은 남음, v1.43, 2026-12-25 운영 반영) |
+| POST | `/api/files/:id/expiry/external` | X-API-Key + site 대조 | 만료 예약 / 영구복원 — 소유 사이트가 기록되지 않은 파일은 `403 FILE_SITE_UNASSIGNED`(파일은 남음, v1.43, 2026-12-25 운영 반영) |
 | GET | `/api/files/:id` | JWT + 소유자/staff | 파일 메타 조회 |
 | GET | `/api/files` | JWT (Bearer) | 파일 목록 (본인/admin) |
 | DELETE | `/api/files/:id` | JWT (Bearer) | 소프트 삭제 (48h 복구창) |
