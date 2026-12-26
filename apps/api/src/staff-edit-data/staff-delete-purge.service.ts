@@ -53,8 +53,9 @@ export interface SessionPurgeOptions {
    * 잡 사이트가 siteId 와 같을 때만. 그 잡 행을 함께 지우고, 잡의 원본 파일도 공유 판정을 거쳐 지운다.
    * (고객이 올린 PDF 의 변환 잡은 세션 id 없이 만들어진다 — 이 옵션이 없으면 그 잡이 「다른 잡」으로 남아
    * 변환본·원본이 공유 파일로 보존된다)
+   * 'session-site' = 잠근 세션 행의 사이트를 쓴다. 사이트가 비어 있으면 찾지 않는다.
    */
-  adoptConvertJobs?: { siteId: string };
+  adoptConvertJobs?: { siteId: string } | 'session-site';
 }
 
 /** 변환 잡 연쇄(원본 → 변환 → 재변환) 추적 상한 */
@@ -69,7 +70,7 @@ export type { IdRow as SessionPurgeRow };
  * 보관 중인 세션이나 고객이 지운 세션(purge_after NULL)은 건드리지 않는다 — 자동 보존기간 삭제가 아니다.
  *
  * 세션 1건마다:
- *  1) 그 세션의 워커 잡을 찾고, 세션·잡이 가리키는 파일 id 를 모은다.
+ *  1) 그 세션의 워커 잡(세션 id 없이 만들어진 같은 사이트 변환 잡 포함)을 찾고, 세션·잡이 가리키는 파일 id 를 모은다.
  *  2) 다른 세션(삭제분 포함)·다른 잡·책 자산이 함께 쓰는 파일은 남긴다.
  *  3) 트랜잭션: 잡 → 버전 → 세션 행 삭제. 세션 삭제 직전에 조건(삭제 상태·기한 경과)을 다시 확인해
  *     그사이 복구된 세션은 건너뛴다.
@@ -134,7 +135,7 @@ export class StaffDeletePurgeService {
   }
 
   async purgeSession(sessionId: string): Promise<StaffPurgeSessionResult> {
-    const result = await this.purgeSessionWith(sessionId, { mode: 'due' });
+    const result = await this.purgeSessionWith(sessionId, { mode: 'due', adoptConvertJobs: 'session-site' });
     if (result.failedFileIds.length > 0) {
       // 관리자 경로는 재시도 저장소가 없다 — 남은 객체는 고아 정리가 회수한다
       this.logger.warn(
@@ -166,11 +167,11 @@ export class StaffDeletePurgeService {
       const sessionRows: IdRow[] =
         opts.mode === 'due'
           ? await em.query(
-              'SELECT id, cover_file_id, content_file_id, content_pdf_file_id FROM file_edit_sessions WHERE id = ? AND deleted_at IS NOT NULL AND purge_after IS NOT NULL AND purge_after <= ? FOR UPDATE',
+              'SELECT id, cover_file_id, content_file_id, content_pdf_file_id, site_id FROM file_edit_sessions WHERE id = ? AND deleted_at IS NOT NULL AND purge_after IS NOT NULL AND purge_after <= ? FOR UPDATE',
               [sessionId, new Date()],
             )
           : await em.query(
-              'SELECT id, cover_file_id, content_file_id, content_pdf_file_id FROM file_edit_sessions WHERE id = ? FOR UPDATE',
+              'SELECT id, cover_file_id, content_file_id, content_pdf_file_id, site_id FROM file_edit_sessions WHERE id = ? FOR UPDATE',
               [sessionId],
             );
       if (sessionRows.length === 0) return null; // 복구됐거나 이미 지워짐
@@ -179,11 +180,16 @@ export class StaffDeletePurgeService {
         'SELECT id, status, file_id, output_file_id, pdf_file_id FROM worker_jobs WHERE edit_session_id = ? OR session_id = ?',
         [sessionId, sessionId],
       );
-      if (opts.adoptConvertJobs) {
+      const adoptSiteId =
+        opts.adoptConvertJobs === 'session-site'
+          ? (ids(sessionRows, ['site_id'])[0] ?? null)
+          : (opts.adoptConvertJobs?.siteId ?? null);
+      if (adoptSiteId) {
         jobRows.push(
           ...(await this.findAdoptableConvertJobs(
             em,
-            opts.adoptConvertJobs.siteId,
+            sessionId,
+            adoptSiteId,
             jobRows,
             ids(sessionRows, ['cover_file_id', 'content_file_id', 'content_pdf_file_id']),
           )),
@@ -235,10 +241,12 @@ export class StaffDeletePurgeService {
 
   /**
    * 세션 파일(과 이미 찾은 잡의 파일)을 산출물로 만든, 세션 미연결 변환 잡 — 같은 사이트만.
+   * 다른 세션(삭제분 포함)도 쓰는 산출물의 잡은 데려오지 않는다 — 그 세션이 원본을 잃지 않게 남긴다.
    * 찾은 잡의 원본으로 다시 찾는다(연쇄 변환). 행을 잠가 동시 삭제·재사용과 겹치지 않게 한다.
    */
   private async findAdoptableConvertJobs(
     em: EntityManager,
+    sessionId: string,
     siteId: string,
     known: IdRow[],
     sessionFileIds: string[],
@@ -251,12 +259,25 @@ export class StaffDeletePurgeService {
         `SELECT id, status, file_id, output_file_id, pdf_file_id FROM worker_jobs WHERE job_type = 'CONVERT' AND edit_session_id IS NULL AND session_id IS NULL AND site_id = ? AND output_file_id IN (${frontier.map(() => '?').join(',')}) FOR UPDATE`,
         [siteId, ...frontier],
       );
-      const fresh = rows.filter((r) => typeof r.id === 'string' && !seen.has(r.id));
+      const found = rows.filter((r) => typeof r.id === 'string' && !seen.has(r.id));
+      const elsewhere = await this.usedByOtherSessions(em, sessionId, ids(found, ['output_file_id']));
+      const fresh = found.filter((r) => !elsewhere.has(String(r.output_file_id)));
       for (const r of fresh) seen.add(String(r.id));
       adopted.push(...fresh);
       frontier = ids(fresh, ['file_id']);
     }
     return adopted;
+  }
+
+  /** 파일 중 다른 세션(삭제분 포함)의 표지·내지로 쓰이는 것 */
+  private async usedByOtherSessions(em: EntityManager, sessionId: string, fileIds: string[]): Promise<Set<string>> {
+    if (fileIds.length === 0) return new Set();
+    const inList = fileIds.map(() => '?').join(',');
+    const rows: IdRow[] = await em.query(
+      `SELECT cover_file_id, content_file_id, content_pdf_file_id FROM file_edit_sessions WHERE id <> ? AND (cover_file_id IN (${inList}) OR content_file_id IN (${inList}) OR content_pdf_file_id IN (${inList}))`,
+      [sessionId, ...fileIds, ...fileIds, ...fileIds],
+    );
+    return new Set(ids(rows, ['cover_file_id', 'content_file_id', 'content_pdf_file_id']).filter((id) => fileIds.includes(id)));
   }
 
   /** 후보 파일 중 이 세션·잡 밖에서도 쓰이는 것 — 다른 세션(삭제분 포함)·다른 잡·책 자산 */
@@ -266,20 +287,12 @@ export class StaffDeletePurgeService {
     jobIds: string[],
     candidates: string[],
   ): Promise<Set<string>> {
-    const shared = new Set<string>();
-    if (candidates.length === 0) return shared;
+    if (candidates.length === 0) return new Set();
+    const shared = await this.usedByOtherSessions(em, sessionId, candidates);
     const inList = candidates.map(() => '?').join(',');
     const keep = (rows: IdRow[], keys: string[]): void => {
       for (const id of ids(rows, keys)) if (candidates.includes(id)) shared.add(id);
     };
-
-    keep(
-      await em.query(
-        `SELECT cover_file_id, content_file_id, content_pdf_file_id FROM file_edit_sessions WHERE id <> ? AND (cover_file_id IN (${inList}) OR content_file_id IN (${inList}) OR content_pdf_file_id IN (${inList}))`,
-        [sessionId, ...candidates, ...candidates, ...candidates],
-      ),
-      ['cover_file_id', 'content_file_id', 'content_pdf_file_id'],
-    );
 
     const notMine = jobIds.length > 0 ? ` AND id NOT IN (${jobIds.map(() => '?').join(',')})` : '';
     keep(

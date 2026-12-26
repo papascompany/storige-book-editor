@@ -100,7 +100,7 @@ export class FileOrphanService {
       if (!candidates.length) return;
 
       this.logger.log(
-        `[orphan] 고아 후보 ${candidates.length}건 강등 시작 ` +
+        `[orphan]${dryRun ? '[dry-run]' : ''} 고아 후보 ${candidates.length}건 ${dryRun ? '점검' : '강등'} 시작 ` +
           `(dryRun=${dryRun}, batch=${this.batchLimit}, ` +
           `graceP=${this.pendingGraceHours}h, graceR=${this.readyGraceDays}d)`,
       );
@@ -126,6 +126,10 @@ export class FileOrphanService {
           failed++;
           this.logger.warn(`[orphan] ${f.id} 강등 실패: ${(err as Error).message}`);
         }
+      }
+      if (dryRun) {
+        this.logger.log(`[orphan][dry-run] 완료 — 강등 대상 ${ok}건(시험 모드 — 실제로 바꾸거나 지운 파일 없음)`);
+        return;
       }
       this.logger.log(
         `[orphan] 완료 — 강등 ${ok} / skip ${skipped} / 실패 ${failed} ` +

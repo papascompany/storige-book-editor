@@ -156,3 +156,35 @@ describe('FileOrphanService 수치 env(batch·grace)', () => {
     expect(lines.join('\n')).not.toContain('sentinel');
   });
 });
+
+describe('FileOrphanService — 완료 로그', () => {
+  const envBackup = process.env.FILE_ORPHAN_DRY_RUN;
+  afterEach(() => {
+    if (envBackup === undefined) delete process.env.FILE_ORPHAN_DRY_RUN;
+    else process.env.FILE_ORPHAN_DRY_RUN = envBackup;
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    ['1', 0, '강등 대상 1건(시험 모드'],
+    ['0', 1, '강등 1 / skip 0 / 실패 0'],
+  ])('FILE_ORPHAN_DRY_RUN=%s → 강등 호출 %d회, 문구 「%s」', async (raw, calls, text) => {
+    process.env.FILE_ORPHAN_DRY_RUN = raw;
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const files = {
+      findOrphanCandidates: jest.fn(async () => [{ id: 'f-1', status: 'ready' }]),
+      softDeleteWithExpiry: jest.fn(async () => true),
+    };
+    const storageConfig = { getEffectiveConfig: jest.fn(async () => ({ retention: { enabled: true, dryRun: false } })) };
+    const service = new FileOrphanService(
+      files as unknown as FilesService,
+      new ConfigService(),
+      storageConfig as unknown as StorageConfigService,
+    );
+    await service.sweepOrphans();
+    expect(files.softDeleteWithExpiry).toHaveBeenCalledTimes(calls);
+    const last = String(log.mock.calls[log.mock.calls.length - 1][0]);
+    expect(last).toContain(text);
+    expect(last.includes('[dry-run]')).toBe(raw === '1');
+  });
+});

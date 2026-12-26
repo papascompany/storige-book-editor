@@ -125,6 +125,27 @@ describe('StaffDeletePurgeService', () => {
     });
   });
 
+  it.each([
+    ['사이트가 있으면 같은 사이트의 미연결 변환 잡과 원본까지 지운다', 'site-a', { jobs: 1, files: 2 }],
+    ['사이트가 비어 있으면 변환 잡을 찾지 않는다', null, { jobs: 0, files: 1 }],
+  ])('관리자 영구 삭제: 세션 %s', async (_name, siteId, expected) => {
+    const h = makeService((sql, params) => {
+      if (sql.startsWith('SELECT id, cover_file_id')) {
+        expect(sql).toContain('purge_after <= ?');
+        return [{ id: S, cover_file_id: 'f-cover', content_file_id: null, content_pdf_file_id: null, site_id: siteId }];
+      }
+      if (sql.includes("job_type = 'CONVERT'")) {
+        expect(params[0]).toBe('site-a');
+        return params.includes('f-cover') ? [{ id: 'j-conv', status: 'COMPLETED', file_id: 'f-orig', output_file_id: 'f-cover' }] : [];
+      }
+      if (sql.startsWith('DELETE')) return { affectedRows: 1 };
+      return [];
+    });
+    for (const id of ['f-cover', 'f-orig']) h.files[id] = { id };
+    await expect(h.service.purgeSession(S)).resolves.toMatchObject({ purged: true, sharedFilesKept: 0, ...expected });
+    expect(h.queries.some((q) => q.sql.includes("job_type = 'CONVERT'"))).toBe(siteId !== null);
+  });
+
   it('주기 실행: 한 세션이 실패해도 다음 세션을 계속 처리한다', async () => {
     const h = makeService(() => []);
     jest.spyOn(h.service, 'findDue').mockResolvedValue(['s-1', 's-2']);
@@ -226,7 +247,20 @@ describe('StaffDeletePurgeService', () => {
       expect(h.queries.some((q) => q.sql.startsWith('DELETE'))).toBe(false);
     });
 
-    it('옵션이 없으면(관리자 경로) 변환 잡을 찾지 않는다', async () => {
+    it('다른 세션도 쓰는 변환본의 잡은 데려오지 않는다 — 잡과 원본이 남는다', async () => {
+      const h = plain((sql) => {
+        if (sql.includes("job_type = 'CONVERT'")) return [{ id: 'j-conv', status: 'COMPLETED', file_id: 'f-orig', output_file_id: 'f-cover' }];
+        if (sql.includes('FROM file_edit_sessions WHERE id <> ?')) return [{ content_file_id: 'f-cover' }];
+        return [];
+      });
+      h.files['f-orig'] = { id: 'f-orig' };
+      const r = await h.service.purgeSessionWith(S, { mode: 'immediate', adoptConvertJobs: { siteId: 'site-a' } });
+      expect(r).toEqual(expect.objectContaining({ purged: true, jobs: 0, files: 0, sharedFilesKept: 1 }));
+      expect(h.queries.some((q) => q.sql.startsWith('DELETE FROM worker_jobs'))).toBe(false);
+      expect(h.filesService.hardDeleteEntity).not.toHaveBeenCalled();
+    });
+
+    it('옵션이 없으면 변환 잡을 찾지 않는다', async () => {
       const h = plain(() => []);
       await h.service.purgeSessionWith(S, { mode: 'immediate' });
       expect(h.queries.some((q) => q.sql.includes("job_type = 'CONVERT'"))).toBe(false);
