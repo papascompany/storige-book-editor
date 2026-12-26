@@ -25,7 +25,10 @@ function makeService(respond: Responder) {
   const fileRepository = {
     findOne: jest.fn(async (o: { where: { id: string } }) => files[o.where.id] ?? null),
   };
-  const filesService = { hardDeleteEntity: jest.fn(async (_f: unknown) => ({ thumbnails: 0 })) };
+  const filesService = {
+    hardDeleteEntity: jest.fn(async (_f: unknown) => ({ thumbnails: 0 })),
+    removeJobImages: jest.fn(async (_dir: string, _jobId: string) => undefined),
+  };
   const service = new StaffDeletePurgeService(sessionRepository as never, fileRepository as never, filesService as never);
   return { service, queries, files, filesService, sessionRepository };
 }
@@ -257,6 +260,80 @@ describe('StaffDeletePurgeService', () => {
       const r = await h.service.purgeSessionWith(S, { mode: 'immediate', adoptConvertJobs: { siteId: 'site-a' } });
       expect(r).toEqual(expect.objectContaining({ purged: true, jobs: 0, files: 0, sharedFilesKept: 1 }));
       expect(h.queries.some((q) => q.sql.startsWith('DELETE FROM worker_jobs'))).toBe(false);
+      expect(h.filesService.hardDeleteEntity).not.toHaveBeenCalled();
+    });
+
+    /** 다시 완료한 세션: 지금 파일 f-cover(j-new), 이전 원본 f-old(j-old), 원본을 읽은 검증·미리보기 잡 */
+    const recompleted = (usedElsewhere: string[] = []) =>
+      plain((sql, params) => {
+        if (sql.startsWith("SELECT id FROM worker_jobs WHERE job_type = 'CONVERT'")) {
+          expect(params).toEqual(['site-a', S]);
+          return [{ id: 'j-old' }];
+        }
+        if (sql.includes('WHERE id IN (?) FOR UPDATE')) {
+          return [{ id: 'j-old', job_type: 'CONVERT', status: 'COMPLETED', file_id: 'f-old', output_file_id: 'f-old-out' }];
+        }
+        if (sql.includes("job_type = 'CONVERT'")) return [];
+        if (sql.includes('job_type IN (?,?,?)')) {
+          return [
+            { id: 'j-val', job_type: 'VALIDATE', status: 'COMPLETED', file_id: 'f-old' },
+            { id: 'j-render', job_type: 'RENDER_PAGES', status: 'COMPLETED', file_id: 'f-old-out' },
+            { id: 'j-cut', job_type: 'CUTOUT', status: 'COMPLETED', file_id: 'p-1' },
+          ].filter((j) => params.includes(j.file_id));
+        }
+        if (sql.includes('FROM file_edit_sessions WHERE id <> ?')) return usedElsewhere.map((f) => ({ cover_file_id: f }));
+        if (sql.startsWith('DELETE FROM worker_jobs')) return { affectedRows: params.length };
+        return [];
+      });
+
+    it('다시 완료하기 전의 변환 잡과, 파일을 읽은 검증·미리보기·배경 제거 잡과 이미지 폴더까지 지운다', async () => {
+      const h = recompleted();
+      for (const id of ['f-cover', 'f-old', 'f-old-out', 'p-1']) h.files[id] = { id };
+      const r = await h.service.purgeSessionWith(S, {
+        mode: 'immediate',
+        extraFileIds: ['p-1'],
+        adoptConvertJobs: { siteId: 'site-a' },
+      });
+      expect(r).toEqual(expect.objectContaining({ jobs: 4, files: 3, photos: 1, sharedFilesKept: 0 }));
+      const readers = h.queries.find((q) => q.sql.includes('job_type IN (?,?,?)'));
+      expect(readers?.sql).toContain('edit_session_id IS NULL AND session_id IS NULL');
+      expect(readers?.sql).toContain('(site_id = ? OR site_id IS NULL)');
+      expect(h.filesService.removeJobImages.mock.calls).toEqual([
+        ['content-pdf-guides', 'j-render'],
+        ['cutouts', 'j-cut'],
+      ]);
+    });
+
+    it('책 확정 기록이 가리키는 검증 잡은 남긴다', async () => {
+      const h = plain((sql) => {
+        if (sql.includes('job_type IN (?,?,?)')) return [{ id: 'j-val', job_type: 'VALIDATE', status: 'COMPLETED', file_id: 'f-cover' }];
+        if (sql.startsWith('SELECT validate_job_id FROM book_finalizations')) return [{ validate_job_id: 'j-val' }];
+        if (sql.startsWith('SELECT file_id, output_file_id')) return [{ file_id: 'f-cover' }];
+        return [];
+      });
+      const r = await h.service.purgeSessionWith(S, { mode: 'immediate', adoptConvertJobs: { siteId: 'site-a' } });
+      expect(r).toEqual(expect.objectContaining({ jobs: 0, files: 0, sharedFilesKept: 1 }));
+      expect(h.queries.some((q) => q.sql.startsWith('DELETE FROM worker_jobs'))).toBe(false);
+    });
+
+    it('다른 세션도 쓰는 파일은 그 파일을 읽은 잡을 찾지 않는다', async () => {
+      const h = recompleted(['f-old']);
+      h.files['f-cover'] = { id: 'f-cover' };
+      const r = await h.service.purgeSessionWith(S, { mode: 'immediate', adoptConvertJobs: { siteId: 'site-a' } });
+      const readers = h.queries.find((q) => q.sql.includes('job_type IN (?,?,?)'));
+      expect(readers?.params).not.toContain('f-old');
+      expect(r.sharedFilesKept).toBe(1);
+      const deleted = h.filesService.hardDeleteEntity.mock.calls.map((c) => (c[0] as Row).id);
+      expect(deleted).not.toContain('f-old');
+    });
+
+    it('이미지 폴더를 지우지 못하면 던져서 행 삭제를 되돌리고, 파일은 건드리지 않는다', async () => {
+      const h = recompleted();
+      h.files['f-cover'] = { id: 'f-cover' };
+      h.filesService.removeJobImages.mockRejectedValue(new Error('EACCES'));
+      await expect(
+        h.service.purgeSessionWith(S, { mode: 'immediate', adoptConvertJobs: { siteId: 'site-a' } }),
+      ).rejects.toThrow('EACCES');
       expect(h.filesService.hardDeleteEntity).not.toHaveBeenCalled();
     });
 

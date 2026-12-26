@@ -51,6 +51,9 @@ const GS_THUMBNAIL_TIMEOUT_MS = 30_000;
  */
 const GS_THUMBNAIL_MAX_BUFFER = 8 * 1024 * 1024;
 
+/** 워커가 잡 id 별 폴더로 이미지를 두는 저장소 폴더 */
+export type JobImageDir = 'content-pdf-guides' | 'cutouts';
+
 @Injectable()
 export class FilesService {
   private readonly logger = new Logger(FilesService.name);
@@ -530,6 +533,16 @@ export class FilesService {
     await this.fileRepository.delete(file.id);
     this.logger.log(`Hard-deleted file ${file.id} (backend=${file.storageBackend})`);
     return { thumbnails };
+  }
+
+  /**
+   * 워커가 잡 id 이름의 폴더(`<저장소>/<dir>/<jobId>/`)에 만든 이미지를 통째로 지운다. 없으면 그냥 끝난다.
+   * 지우기에 실패하면 던진다 — 호출부가 잡 행 삭제를 되돌린다.
+   */
+  async removeJobImages(dir: JobImageDir, jobId: string): Promise<void> {
+    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(jobId)) return;
+    const base = this.configService.get<string>('STORAGE_PATH', '/app/storage');
+    await fs.rm(path.join(base, dir, jobId), { recursive: true, force: true });
   }
 
   /**

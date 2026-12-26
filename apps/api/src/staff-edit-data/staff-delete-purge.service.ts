@@ -4,7 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { EditSessionEntity } from '../edit-sessions/entities/edit-session.entity';
 import { FileEntity } from '../files/entities/file.entity';
-import { FilesService } from '../files/files.service';
+import { FilesService, JobImageDir } from '../files/files.service';
 
 /** 1회 처리 세션 수 — 남은 건은 다음 시각에 이어서 처리한다 */
 export const STAFF_PURGE_BATCH = 50;
@@ -53,10 +53,19 @@ export interface SessionPurgeOptions {
    * 잡 사이트가 siteId 와 같을 때만. 그 잡 행을 함께 지우고, 잡의 원본 파일도 공유 판정을 거쳐 지운다.
    * (고객이 올린 PDF 의 변환 잡은 세션 id 없이 만들어진다 — 이 옵션이 없으면 그 잡이 「다른 잡」으로 남아
    * 변환본·원본이 공유 파일로 보존된다)
+   * 다시 완료해 세션에서 끊긴 이전 변환 잡은 잡 옵션의 세션 id 로 찾는다.
+   * 이렇게 모은 파일을 읽기만 한 미연결 잡(검증·미리보기·배경 제거)도 함께 지운다 — 남으면 그 파일이
+   * 「다른 잡이 쓰는 파일」로 보존된다.
    * 'session-site' = 잠근 세션 행의 사이트를 쓴다. 사이트가 비어 있으면 찾지 않는다.
    */
   adoptConvertJobs?: { siteId: string } | 'session-site';
 }
+
+/** 파일 1개를 읽어 결과만 내는 잡 — 세션 id 없이 만들어질 수 있다 */
+const READER_JOB_TYPES = ['VALIDATE', 'RENDER_PAGES', 'CUTOUT'];
+
+/** 잡 id 이름의 폴더에 이미지를 만드는 잡 → 저장소 폴더 */
+const JOB_IMAGE_DIRS: Record<string, JobImageDir> = { RENDER_PAGES: 'content-pdf-guides', CUTOUT: 'cutouts' };
 
 /** 변환 잡 연쇄(원본 → 변환 → 재변환) 추적 상한 */
 const CONVERT_ADOPT_DEPTH = 3;
@@ -70,7 +79,7 @@ export type { IdRow as SessionPurgeRow };
  * 보관 중인 세션이나 고객이 지운 세션(purge_after NULL)은 건드리지 않는다 — 자동 보존기간 삭제가 아니다.
  *
  * 세션 1건마다:
- *  1) 그 세션의 워커 잡(세션 id 없이 만들어진 같은 사이트 변환 잡 포함)을 찾고, 세션·잡이 가리키는 파일 id 를 모은다.
+ *  1) 그 세션의 워커 잡(세션 id 없이 만들어진 변환·검증·미리보기 잡 포함)을 찾고, 세션·잡이 가리키는 파일 id 를 모은다.
  *  2) 다른 세션(삭제분 포함)·다른 잡·책 자산이 함께 쓰는 파일은 남긴다.
  *  3) 트랜잭션: 잡 → 버전 → 세션 행 삭제. 세션 삭제 직전에 조건(삭제 상태·기한 경과)을 다시 확인해
  *     그사이 복구된 세션은 건너뛴다.
@@ -177,7 +186,7 @@ export class StaffDeletePurgeService {
       if (sessionRows.length === 0) return null; // 복구됐거나 이미 지워짐
 
       const jobRows: IdRow[] = await em.query(
-        'SELECT id, status, file_id, output_file_id, pdf_file_id FROM worker_jobs WHERE edit_session_id = ? OR session_id = ?',
+        'SELECT id, status, file_id, output_file_id, pdf_file_id, job_type FROM worker_jobs WHERE edit_session_id = ? OR session_id = ?',
         [sessionId, sessionId],
       );
       const adoptSiteId =
@@ -193,6 +202,13 @@ export class StaffDeletePurgeService {
             jobRows,
             ids(sessionRows, ['cover_file_id', 'content_file_id', 'content_pdf_file_id']),
           )),
+        );
+        jobRows.push(
+          ...(await this.findUnlinkedReaderJobs(em, sessionId, adoptSiteId, jobRows, [
+            ...ids(sessionRows, ['cover_file_id', 'content_file_id', 'content_pdf_file_id']),
+            ...ids(jobRows, ['file_id', 'output_file_id', 'pdf_file_id']),
+            ...extra,
+          ])),
         );
       }
       if (opts.guard) await opts.guard(em, sessionId, jobRows);
@@ -218,6 +234,11 @@ export class StaffDeletePurgeService {
       result.sharedFilesKept = shared.size;
       const exclusive = candidates.filter((id) => !shared.has(id));
       if (opts.onRowsDeleted) await opts.onRowsDeleted(em, result, exclusive);
+      // 이미지 폴더는 잡 id 로만 찾을 수 있다 — 커밋 전에 지워, 실패하면 행도 되돌려 다음에 다시 시도한다
+      for (const job of jobRows) {
+        const dir = JOB_IMAGE_DIRS[String(job.job_type)];
+        if (dir) await this.filesService.removeJobImages(dir, String(job.id));
+      }
       return exclusive;
     });
 
@@ -253,20 +274,81 @@ export class StaffDeletePurgeService {
   ): Promise<IdRow[]> {
     const seen = new Set(ids(known, ['id']));
     const adopted: IdRow[] = [];
-    let frontier = Array.from(new Set([...sessionFileIds, ...ids(known, ['file_id', 'output_file_id', 'pdf_file_id'])]));
-    for (let depth = 0; depth < CONVERT_ADOPT_DEPTH && frontier.length > 0; depth++) {
-      const rows: IdRow[] = await em.query(
-        `SELECT id, status, file_id, output_file_id, pdf_file_id FROM worker_jobs WHERE job_type = 'CONVERT' AND edit_session_id IS NULL AND session_id IS NULL AND site_id = ? AND output_file_id IN (${frontier.map(() => '?').join(',')}) FOR UPDATE`,
-        [siteId, ...frontier],
-      );
+    const adopt = async (rows: IdRow[]): Promise<IdRow[]> => {
       const found = rows.filter((r) => typeof r.id === 'string' && !seen.has(r.id));
       const elsewhere = await this.usedByOtherSessions(em, sessionId, ids(found, ['output_file_id']));
       const fresh = found.filter((r) => !elsewhere.has(String(r.output_file_id)));
       for (const r of fresh) seen.add(String(r.id));
       adopted.push(...fresh);
-      frontier = ids(fresh, ['file_id']);
+      return fresh;
+    };
+
+    // 이 세션을 완료할 때 만든 변환 잡(다시 완료하기 전 것 포함). 조건에 색인이 없어 먼저 잠그지 않고 찾는다
+    const byOption = ids(
+      await em.query(
+        `SELECT id FROM worker_jobs WHERE job_type = 'CONVERT' AND edit_session_id IS NULL AND session_id IS NULL AND site_id = ? AND JSON_UNQUOTE(JSON_EXTRACT(options, '$.editSessionId')) = ?`,
+        [siteId, sessionId],
+      ),
+      ['id'],
+    );
+    const completed =
+      byOption.length > 0
+        ? await adopt(
+            await em.query(
+              `SELECT id, status, file_id, output_file_id, pdf_file_id, job_type FROM worker_jobs WHERE id IN (${byOption.map(() => '?').join(',')}) FOR UPDATE`,
+              byOption,
+            ),
+          )
+        : [];
+
+    let frontier = Array.from(
+      new Set([
+        ...sessionFileIds,
+        ...ids(known, ['file_id', 'output_file_id', 'pdf_file_id']),
+        ...ids(completed, ['file_id']),
+      ]),
+    );
+    for (let depth = 0; depth < CONVERT_ADOPT_DEPTH && frontier.length > 0; depth++) {
+      const rows: IdRow[] = await em.query(
+        `SELECT id, status, file_id, output_file_id, pdf_file_id, job_type FROM worker_jobs WHERE job_type = 'CONVERT' AND edit_session_id IS NULL AND session_id IS NULL AND site_id = ? AND output_file_id IN (${frontier.map(() => '?').join(',')}) FOR UPDATE`,
+        [siteId, ...frontier],
+      );
+      frontier = ids(await adopt(rows), ['file_id']);
     }
     return adopted;
+  }
+
+  /**
+   * 지울 파일을 읽기만 한 세션 미연결 잡 — 같은 사이트이거나 사이트가 기록되지 않은 것만.
+   * 다른 세션도 쓰는 파일의 잡과 책 확정 기록이 가리키는 잡은 남긴다(그 파일도 공유로 남는다).
+   */
+  private async findUnlinkedReaderJobs(
+    em: EntityManager,
+    sessionId: string,
+    siteId: string,
+    known: IdRow[],
+    fileIds: string[],
+  ): Promise<IdRow[]> {
+    const unique = Array.from(new Set(fileIds));
+    const elsewhere = await this.usedByOtherSessions(em, sessionId, unique);
+    const mine = unique.filter((id) => !elsewhere.has(id));
+    if (mine.length === 0) return [];
+    const rows: IdRow[] = await em.query(
+      `SELECT id, status, file_id, output_file_id, pdf_file_id, job_type FROM worker_jobs WHERE job_type IN (${READER_JOB_TYPES.map(() => '?').join(',')}) AND edit_session_id IS NULL AND session_id IS NULL AND (site_id = ? OR site_id IS NULL) AND file_id IN (${mine.map(() => '?').join(',')}) FOR UPDATE`,
+      [...READER_JOB_TYPES, siteId, ...mine],
+    );
+    const jobIds = ids(rows, ['id']);
+    if (jobIds.length === 0) return [];
+    // 두 테이블의 문자 정렬이 달라 열끼리 비교하면 오류가 난다 — 값으로 따로 찾는다
+    const inBooks = ids(
+      await em.query(
+        `SELECT validate_job_id FROM book_finalizations WHERE validate_job_id IN (${jobIds.map(() => '?').join(',')})`,
+        jobIds,
+      ),
+      ['validate_job_id'],
+    );
+    const skip = new Set([...ids(known, ['id']), ...inBooks]);
+    return rows.filter((r) => typeof r.id === 'string' && !skip.has(r.id));
   }
 
   /** 파일 중 다른 세션(삭제분 포함)의 표지·내지로 쓰이는 것 */
