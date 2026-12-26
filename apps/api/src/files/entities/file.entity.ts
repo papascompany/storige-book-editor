@@ -15,6 +15,9 @@ export enum FileType {
   OTHER = 'other',
 }
 
+/** files.metadata 키 — 이 파일을 첨부했다가 바꾸거나 뺀 편집 세션 id(서버가 적는다, 세션 영구 삭제가 읽는다) */
+export const REPLACED_IN_SESSION_METADATA_KEY = 'replacedInSessionId';
+
 /**
  * 파일 메타데이터 엔티티
  * 파트너 쇼핑몰과 storige에서 공유하는 파일 정보를 저장합니다.

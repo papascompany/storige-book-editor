@@ -337,6 +337,49 @@ describe('StaffDeletePurgeService', () => {
       expect(h.filesService.hardDeleteEntity).not.toHaveBeenCalled();
     });
 
+    describe('세션 열에서 빠진 파일(파일 metadata 의 세션 id)', () => {
+      const detached = (usedElsewhere: string[] = []) =>
+        plain((sql, params) => {
+          if (sql.startsWith('SELECT id FROM files')) return [{ id: 'f-cover' }, { id: 'f-prev' }, { id: 'f-fixed' }];
+          if (sql.includes("job_type = 'CONVERT'") && sql.includes('output_file_id IN')) {
+            return params.includes('f-fixed') ? [{ id: 'j-fix', job_type: 'CONVERT', status: 'COMPLETED', file_id: 'f-upload', output_file_id: 'f-fixed' }] : [];
+          }
+          if (sql.includes('job_type IN (?,?,?)')) {
+            return [{ id: 'j-val', job_type: 'VALIDATE', status: 'COMPLETED', file_id: 'f-upload' }].filter((j) => params.includes(j.file_id));
+          }
+          if (sql.includes('FROM file_edit_sessions WHERE id <> ?')) return usedElsewhere.map((f) => ({ content_pdf_file_id: f }));
+          if (sql.startsWith('DELETE FROM worker_jobs')) return { affectedRows: params.length };
+          return [];
+        });
+      const deletedIds = (h: ReturnType<typeof detached>) => h.filesService.hardDeleteEntity.mock.calls.map((c) => (c[0] as Row).id).sort();
+
+      it('이전 편집기 PDF 와 바꾼 첨부 PDF 를, 보정 전 원본과 그 잡까지 지운다', async () => {
+        const h = detached();
+        for (const id of ['f-cover', 'f-prev', 'f-fixed', 'f-upload']) h.files[id] = { id };
+        const r = await h.service.purgeSessionWith(S, { mode: 'immediate', adoptConvertJobs: { siteId: 'site-a' } });
+        expect(r).toEqual(expect.objectContaining({ jobs: 2, files: 4, sharedFilesKept: 0 }));
+        expect(deletedIds(h)).toEqual(['f-cover', 'f-fixed', 'f-prev', 'f-upload']);
+        const q = h.queries.find((x) => x.sql.startsWith('SELECT id FROM files'));
+        expect(q?.sql).toContain('WHERE site_id = ? AND (');
+        expect(q?.sql).toContain("'$.replacedInSessionId'");
+        expect(q?.params).toEqual(['site-a', S, S]);
+      });
+
+      it('다른 세션이 쓰고 있으면 남긴다', async () => {
+        const h = detached(['f-prev', 'f-fixed']);
+        for (const id of ['f-cover', 'f-prev', 'f-fixed', 'f-upload']) h.files[id] = { id };
+        const r = await h.service.purgeSessionWith(S, { mode: 'immediate', adoptConvertJobs: { siteId: 'site-a' } });
+        expect(r).toEqual(expect.objectContaining({ jobs: 0, sharedFilesKept: 2 }));
+        expect(deletedIds(h)).toEqual(['f-cover']);
+      });
+
+      it('사이트를 모르면 찾지 않는다', async () => {
+        const h = detached();
+        await h.service.purgeSessionWith(S, { mode: 'immediate', adoptConvertJobs: 'session-site' });
+        expect(h.queries.some((x) => x.sql.startsWith('SELECT id FROM files'))).toBe(false);
+      });
+    });
+
     it('옵션이 없으면 변환 잡을 찾지 않는다', async () => {
       const h = plain(() => []);
       await h.service.purgeSessionWith(S, { mode: 'immediate' });

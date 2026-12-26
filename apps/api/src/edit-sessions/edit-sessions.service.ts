@@ -52,7 +52,7 @@ import {
   deriveEditorContentPageRules,
   deriveEditorSpreadValidationOverrides,
 } from './editor-spread-validation-options';
-import { FileEntity } from '../files/entities/file.entity';
+import { FileEntity, REPLACED_IN_SESSION_METADATA_KEY } from '../files/entities/file.entity';
 import { PartnerOperatorAuditWriter } from '../auth/partner-operator/partner-operator-audit.writer';
 import type { PartnerOperatorGrant } from '../auth/partner-operator/partner-operator.types';
 import type { PartnerOperatorAuditDetail } from '../auth/entities/partner-operator-audit-log.entity';
@@ -1139,6 +1139,7 @@ export class EditSessionsService {
     }
 
     // ── 고객 첨부 내지 PDF 필드 ──
+    const previousPdfFileId = session.contentPdfFileId ?? null;
     if (dto.contentPdfFileId !== undefined) {
       session.contentPdfFileId = dto.contentPdfFileId;
       patch.contentPdfFileId = session.contentPdfFileId;
@@ -1179,6 +1180,10 @@ export class EditSessionsService {
       }
     }
 
+    if (previousPdfFileId && dto.contentPdfFileId !== undefined && (dto.contentPdfFileId ?? null) !== previousPdfFileId) {
+      await this.markReplacedPdf(session, previousPdfFileId);
+    }
+
     // 요청이 건드린 열만 저장한다. 읽어 둔 엔티티를 통째로 저장하면, 거의 동시에 처리된 다른 수정이
     // 먼저 반영한 열(예: 파일 연결)을 이 요청이 읽을 때의 옛 값으로 되돌린다.
     const saved = await this.sessionRepository.save({ id: session.id, ...patch } as DeepPartial<EditSessionEntity>);
@@ -1187,6 +1192,23 @@ export class EditSessionsService {
     this.logger.log(`Updated edit session ${id}${isGuest ? ' (guest)' : ''}`);
 
     return updated;
+  }
+
+  /**
+   * 바꾸거나 뺀 첨부 PDF 에 이 세션 id 를 적는다 — 세션 열에서 빠진 뒤에도 영구 삭제가 이 파일을 찾게 한다.
+   * 세션 metadata 가 아니라 파일 행에 적어, 동시에 저장되는 세션 metadata 와 겹치지 않는다.
+   * 같은 사이트의 파일만 적는다. 실패해도 고객 저장은 계속한다.
+   */
+  private async markReplacedPdf(session: EditSessionEntity, fileId: string): Promise<void> {
+    if (!this.fileRepository || !session.siteId) return;
+    try {
+      await this.fileRepository.query(
+        `UPDATE files SET metadata = JSON_SET(IF(JSON_TYPE(metadata) = 'OBJECT', metadata, '{}'), '$.${REPLACED_IN_SESSION_METADATA_KEY}', ?) WHERE id = ? AND site_id = ?`,
+        [session.id, fileId, session.siteId],
+      );
+    } catch (e) {
+      this.logger.error(`[session-files] 교체된 PDF 표시 실패 session=${session.id} file=${fileId}: ${(e as Error)?.message}`);
+    }
   }
 
   // ───────────────────────────────────────────────────────────────

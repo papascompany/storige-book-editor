@@ -3,7 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { EditSessionEntity } from '../edit-sessions/entities/edit-session.entity';
-import { FileEntity } from '../files/entities/file.entity';
+import { FileEntity, REPLACED_IN_SESSION_METADATA_KEY } from '../files/entities/file.entity';
 import { FilesService, JobImageDir } from '../files/files.service';
 
 /** 1회 처리 세션 수 — 남은 건은 다음 시각에 이어서 처리한다 */
@@ -56,6 +56,7 @@ export interface SessionPurgeOptions {
    * 다시 완료해 세션에서 끊긴 이전 변환 잡은 잡 옵션의 세션 id 로 찾는다.
    * 이렇게 모은 파일을 읽기만 한 미연결 잡(검증·미리보기·배경 제거)도 함께 지운다 — 남으면 그 파일이
    * 「다른 잡이 쓰는 파일」로 보존된다.
+   * 세션 열에서는 빠졌지만 이 세션의 것으로 적힌 파일(다시 완료하기 전 편집기 PDF, 바꾼 첨부 PDF)도 같은 사이트에서 찾는다.
    * 'session-site' = 잠근 세션 행의 사이트를 쓴다. 사이트가 비어 있으면 찾지 않는다.
    */
   adoptConvertJobs?: { siteId: string } | 'session-site';
@@ -193,19 +194,21 @@ export class StaffDeletePurgeService {
         opts.adoptConvertJobs === 'session-site'
           ? (ids(sessionRows, ['site_id'])[0] ?? null)
           : (opts.adoptConvertJobs?.siteId ?? null);
+      const sessionFileIds = ids(sessionRows, ['cover_file_id', 'content_file_id', 'content_pdf_file_id']);
       if (adoptSiteId) {
+        sessionFileIds.push(...(await this.findDetachedFiles(em, sessionId, adoptSiteId, sessionFileIds)));
         jobRows.push(
           ...(await this.findAdoptableConvertJobs(
             em,
             sessionId,
             adoptSiteId,
             jobRows,
-            ids(sessionRows, ['cover_file_id', 'content_file_id', 'content_pdf_file_id']),
+            sessionFileIds,
           )),
         );
         jobRows.push(
           ...(await this.findUnlinkedReaderJobs(em, sessionId, adoptSiteId, jobRows, [
-            ...ids(sessionRows, ['cover_file_id', 'content_file_id', 'content_pdf_file_id']),
+            ...sessionFileIds,
             ...ids(jobRows, ['file_id', 'output_file_id', 'pdf_file_id']),
             ...extra,
           ])),
@@ -216,7 +219,7 @@ export class StaffDeletePurgeService {
       const jobIds = ids(jobRows, ['id']);
       const candidates = Array.from(
         new Set([
-          ...ids(sessionRows, ['cover_file_id', 'content_file_id', 'content_pdf_file_id']),
+          ...sessionFileIds,
           ...ids(jobRows, ['file_id', 'output_file_id', 'pdf_file_id']),
           ...extra,
         ]),
@@ -258,6 +261,25 @@ export class StaffDeletePurgeService {
       }
     }
     return result;
+  }
+
+  /**
+   * 세션 열에서 빠진 이 세션의 파일 — 같은 사이트에서 파일 metadata 의 세션 id 로 찾는다.
+   *  - 편집기·워커가 만든 PDF(editSessionId): 변환 없이 다시 완료했거나 올린 뒤 완료하지 않은 것
+   *  - 고객이 바꾸거나 뺀 첨부 PDF(replacedInSessionId)
+   * 다른 곳에서도 쓰는지는 호출부의 공유 판정이 가른다.
+   */
+  private async findDetachedFiles(
+    em: EntityManager,
+    sessionId: string,
+    siteId: string,
+    known: string[],
+  ): Promise<string[]> {
+    const rows: IdRow[] = await em.query(
+      `SELECT id FROM files WHERE site_id = ? AND ((JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.editSessionId')) = ? AND (JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.generatedBy')) = 'editor' OR JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.generatedBy')) LIKE 'worker-%')) OR JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.${REPLACED_IN_SESSION_METADATA_KEY}')) = ?)`,
+      [siteId, sessionId, sessionId],
+    );
+    return ids(rows, ['id']).filter((id) => !known.includes(id));
   }
 
   /**
