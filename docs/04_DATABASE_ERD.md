@@ -416,6 +416,7 @@ erDiagram
         varchar(255) family "폰트 패밀리"
         varchar(500) file_url "폰트 파일 URL"
         varchar(50) format "woff2|woff|ttf"
+        json web_sources "화면용 분할 폰트 목록(NULL=원본 사용)"
         boolean is_active
         timestamp created_at
     }

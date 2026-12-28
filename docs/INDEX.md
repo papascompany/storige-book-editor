@@ -129,7 +129,7 @@
 | [`02_SOFTWARE_ARCHITECTURE_KR.md`](./02_SOFTWARE_ARCHITECTURE_KR.md) | SW 아키텍처 (KR) |
 | [`PRODUCT_MODE_ARCHITECTURE_DESIGN_2026-10-16.md`](./PRODUCT_MODE_ARCHITECTURE_DESIGN_2026-10-16.md) | **상품별 편집 모드·외부 연동 아키텍처 설계안 v2(정본, 2026-10-16)** — `product_profile` 데이터 속성 1개·enum 무변경·`sheet-map`·런처·운영 콘솔·로드맵 §11·오너 결정 §13 (master 수록; P1 완료 표기·§13 [상태] 갱신은 브랜치) |
 | [`FILE_ORDER_BINDING_API_DESIGN_2026-09-24.md`](./FILE_ORDER_BINDING_API_DESIGN_2026-09-24.md) | 파일↔주문 결속 API 설계안 v1.1 완결본(기준일 2026-09-24, file:line 근거) — 설계 문서 |
-| [`FILE_LIFECYCLE_INTEGRITY_DESIGN_2026-06-19.md`](./FILE_LIFECYCLE_INTEGRITY_DESIGN_2026-06-19.md) | 파일 생명주기 무결성 설계(실주문 무손실 + 고아 누적 방어, 2026-06-19) — 2026-09-21 정정: §4 S1·S5 방지책은 이후 구현되어 해소 |
+| [`FILE_LIFECYCLE_INTEGRITY_DESIGN_2026-06-19.md`](./FILE_LIFECYCLE_INTEGRITY_DESIGN_2026-06-19.md) | 파일 생명주기 무결성 설계(실주문 무손실 + 고아 누적 방어, 2026-06-19) — 2026-09-21 정정: §4 S1·S5 방지책은 이후 구현되어 해소. §4.1 세션 영구 삭제 범위(2026-12-27 현행) |
 
 ---
 
@@ -179,7 +179,8 @@
 | [`DEPLOYMENT.md`](./DEPLOYMENT.md) | 「P1 캘린더 운영 반영 절차」 — 변경 요약·순서·**반영 기록**(2026-10-18 00:40~00:48 KST: master `a98d0219` → `af900212` fast-forward 5커밋, 마이그레이션 적용, api `1f175ce9a99b`·worker `df1f28f153ac`, `[FLAGS-CHECK] api ok n=15`, Vercel editor/admin Ready, 롤백 태그 `rollback-pre-calendar-20261018`, 샘플 세트 등록 미실행) · 「P2-b 런처(파트너 v1 `sessions`)·합성 파일 메타 조회 배포 절차」(FLAGS 16번째 키 `PARTNER_SESSION_LAUNCH_ENABLED`) · 「P2-c 시트 맵 출력(worker `sheet-map` 모드) 배포 절차」(worker 먼저, FLAGS 17번째 키 `SHEET_MAP_OUTPUT_ENABLED`, 로컬 실측 2026-10-19) · 「5. 로컬 기동 시 알아둘 점(2026-10-17)」 | P1 절 master · P2-b/P2-c 절 브랜치 전용 — **2026-10-18 준비, 미실행(오너 승인 후)** |
 | [`템플릿등록 매뉴얼.md`](./템플릿등록%20매뉴얼.md) 부록 D | 캘린더 상품 템플릿셋 등록(P1, 2026-10-17) — D-1 상품 7종(`calendar_desk_large/basic/tiny/mini`·`calendar_wall1_a3`·`calendar_wall2_a4/a3`, 26캔버스) · D-2 프로파일 JSON 섹션(프리셋·`cropMarkEnabled`·`bleedMm 3` 도련 정책) · D-3 템플릿 4개로 26캔버스 · D-4 날짜 그리드(`extensionType:'calendar-grid'`) · D-5 화면 전용 오버레이 · D-6 호스트 연동 요점 · D-7 샘플 일괄 등록 `scripts/register-calendar-samples.mjs` · D-8 날짜 데이터 갱신 | master 수록 · 운영 샘플 등록 미실행(오너 보류) |
 | [`../.cursor/plans/CALENDAR_MODE_SESSION_START_PROMPT_2026-10-17.md`](../.cursor/plans/CALENDAR_MODE_SESSION_START_PROMPT_2026-10-17.md) | P1 새 세션 시작 프롬프트 | 로컬·미커밋 |
-| [`../.cursor/plans/RESUME_PROMPT_2026-10-04.md`](../.cursor/plans/RESUME_PROMPT_2026-10-04.md) | 라이브 상태 SSOT(§2·§5.2.8) | master 추적(2026-10-21 갱신) |
+| [`../.cursor/plans/RESUME_PROMPT_2026-12-28.md`](../.cursor/plans/RESUME_PROMPT_2026-12-28.md) | 라이브 상태 SSOT(최신) | master 추적(2026-12-28) |
+| [`../.cursor/plans/RESUME_PROMPT_2026-10-04.md`](../.cursor/plans/RESUME_PROMPT_2026-10-04.md) | 이력(당시 라이브 상태 §2·§5.2.8) | master 추적(2026-10-21 갱신) |
 | `_private_notes/wave12/P1_CALENDAR_DECISIONS_2026-10-17.md` | 오너 결정·정찰·로컬 e2e 실측·운영 반영 기록·P2 착수·**런처(§8.1) 파트너 가이드 초안** — 저장소 상위 폴더 | 비공개·미추적(읽기 전용) |
 
 ### 2026-09-24 ~ 09-30 — 파일↔주문 결속 API 설계 · Wave 1~5 개요 · 첨부 PDF 빈 페이지 채움
@@ -346,7 +347,7 @@
 ### 에디터 / 캔버스
 | 문서 | 설명 |
 |------|------|
-| [`EDITOR.md`](./EDITOR.md) | **에디터 명세** (§1~§6 데이터/룰/권한, §7~§12 UX 사이클, §13 인쇄워크플로우(면지/PDF첨부/게스트), §14 임베드/텍스트/원형, §15 에셋공급/인쇄품질/객체보호, §16 편집완료 PDF 프리즈 진단·하드닝, §17 임베드 뒤로가기 가드, §18 PDF 첨부 검증 감사·책등/날개 + 검증/저장 속도, §19 스프레드 책 인쇄 무결성 체인, §20 외부 사진 주입(ShareSnap) + 핀치줌) — 캘린더·시트 맵·런처는 아래 「상품별 편집 모드」 절 |
+| [`EDITOR.md`](./EDITOR.md) | **에디터 명세** (§1~§6 데이터/룰/권한, §7~§12 UX 사이클, §13 인쇄워크플로우(면지/PDF첨부/게스트), §14 임베드/텍스트/원형, §15 에셋공급/인쇄품질/객체보호, §16 편집완료 PDF 프리즈 진단·하드닝, §17 임베드 뒤로가기 가드, §18 PDF 첨부 검증 감사·책등/날개 + 검증/저장 속도, §19 스프레드 책 인쇄 무결성 체인, §20 외부 사진 주입(ShareSnap) + 핀치줌, §22 첫 화면 로딩·기본 폰트 분할) — 캘린더·시트 맵·런처는 아래 「상품별 편집 모드」 절 |
 | [`PRODUCT_TEMPLATE_REGISTRATION_MANUAL.html`](./PRODUCT_TEMPLATE_REGISTRATION_MANUAL.html) | **상품·템플릿 등록 매뉴얼**(시각화) — 관리자 5단계 등록 절차 |
 | [`TEMPLATE_AUTHORING_GUIDE_COVER_INNER.html`](./TEMPLATE_AUTHORING_GUIDE_COVER_INNER.html) | **표지·내지 템플릿 제작 가이드** — 작성 규약 정본 포인터(2026-10-05): 표지 책등 방식(표지펼침면/표지3분할)은 호스트 상품 정의대로 Storige 가 등록, 쪽 추가 단위는 호스트 상품등록 값과 템플릿셋 `pageStep` 일치([`PLATFORM_INTEGRATION_GUIDE.md`](./PLATFORM_INTEGRATION_GUIDE.md) 3.1) · 양장 표지 크기 = 업로드 검증 규격 싸바리 전개([`PDF_VALIDATION_GUIDE.md`](./PDF_VALIDATION_GUIDE.md) §표지 책등·전개 크기 검증) |
 | [`EDITOR_SCREENS.md`](./EDITOR_SCREENS.md) | **에디터 화면** + 저장 흐름 매트릭스 + Admin 라벨 + 모드별 헤더 UI |

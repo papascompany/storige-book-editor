@@ -96,6 +96,24 @@
 
 > **무손실의 핵심**: 파일은 **주문/세션에 연결되는 순간부터 정리 대상에서 영구 제외**된다. 따라서 (a) bookmoa가 **링크를 견고히 기록**하고 (b) storige cron이 **참조를 존중**하면 실주문 데이터는 절대 사라지지 않는다. 정리는 오직 "어디에도 연결 안 된 + grace 경과" 파일만 건드린다.
 
+### 4.1 세션을 영구 삭제할 때 함께 지우는 것 (2026-12-27 현행 코드)
+
+관리자 영구 삭제(삭제 48시간 뒤, 매시 23분)와 파트너 즉시 파기는 같은 코드 `staff-delete-purge.service.ts` `purgeSessionWith()` 를 쓴다.
+
+| 찾는 대상 | 찾는 방법 |
+|---|---|
+| 세션에 연결된 잡·파일 | 세션의 표지·내지·첨부 열, `worker_jobs.edit_session_id`·`session_id` |
+| 이전 편집기·워커 PDF | 같은 사이트 + `files.metadata.editSessionId` + `generatedBy` 가 `editor` 또는 `worker-*` (`findDetachedFiles`) |
+| 고객이 바꾸거나 뺀 첨부 PDF | 같은 사이트 + `files.metadata.replacedInSessionId`. 세션 저장에서 `contentPdfFileId` 가 바뀔 때 적는다(`markReplacedPdf`) |
+| 세션 id 없는 변환 잡과 원본 | 같은 사이트 + `options.editSessionId`, 또는 세션 파일을 산출물로 만든 잡(연쇄 3단계) |
+| 세션 id 없는 검증·쪽 미리보기·배경 제거 잡 | 지울 파일을 읽은 잡. 같은 사이트이거나 사이트가 비어 있는 것 |
+| 미리보기·배경 제거 이미지 | `content-pdf-guides/<잡 id>`·`cutouts/<잡 id>` 폴더. 커밋 전에 지우고, 실패하면 행 삭제도 되돌린다 |
+
+- **남기는 것**: 다른 세션·다른 잡·책 자산이 쓰는 파일, 책 확정 기록이 가리키는 검증 잡, 다른 사이트의 파일.
+- **찾지 못하는 것**: 사이트가 없는 세션의 미연결 잡·파일, 사이트가 없는 파일(세션·잡이 직접 가리키면 지운다), 올린 뒤 첨부를 취소해 세션에 저장되지 않은 PDF, 이 기능 배포 전에 바꾼 첨부 PDF, 표시(`markReplacedPdf`)에 실패한 파일. 표시 실패는 api 오류 로그 `[session-files] 교체된 PDF 표시 실패` 로 남고 고객 저장은 계속된다.
+- **문자 정렬 주의**: `book_finalizations` 와 `worker_jobs` 는 collation 이 달라 열끼리 비교하면 오류가 난다. 값을 먼저 조회해 비교한다.
+- **사이트 없는 파일의 외부 삭제**: 확정 파일은 사이트 키로 삭제·만료 예약할 수 없다(`403 FILE_SITE_UNASSIGNED`, 계약 v1.43).
+
 ---
 
 ## 5. 미결정 (오너 결정)

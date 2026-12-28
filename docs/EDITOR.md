@@ -1077,3 +1077,44 @@ per-character `styles`(이탤릭·부분색)는 직렬화 리스트(`packages/ca
 #### 21.8.8 오너 결정 대기 (프로파일 값 — 코드 무변경으로 교체 가능)
 
 판형 `4x6`(102×152mm)·카드 `90×54` · chemical 도련 0 유지 여부(정책 A 준용 vs 미니랩 풀블리드) · 유테 폭 `borderInsetMm 2` · 업로드 한도 200/400장·25MB · 촬영일 표기 `'YYYY.MM.DD'` · ② 뒷면 `refs[1] = backTemplateId` 규약 · chemical 세션의 매수는 단일 PDF 라 `files[].copies` 가 없고 deliverables `items` 로만 전달(P3 면별 JPEG 전까지 충분한지) · `brightnessFix` 는 통과만(미리보기 미적용). 운영 샘플 세트 등록·배포는 오너 승인 후.
+
+---
+
+## §22 첫 화면 로딩 — 청크 분리·미리 받기·기본 폰트 분할 (2026-12-25~26, 운영 반영됨)
+
+### 22.1 JS 청크
+
+- 완료할 때만 쓰는 PDF·글자 외곽선 라이브러리를 공통 vendor 청크에서 뺐다(`vite-plugins/pdfOnlyDependencies.ts` 의 `PDF_ONLY`). PDF 관련 패키지를 새로 넣으면 이 목록에도 추가한다. 빠뜨리면 첫 화면 JS 가 다시 커진다.
+- `/embed` 로 열렸을 때만 편집 화면 청크를 `modulepreload` 로 미리 받는다(`vite-plugins/embedPreload.ts`). 라우트 파일 `src/views/EmbedView.tsx` 의 경로를 바꾸면 빌드가 `[embed-preload]` 오류로 멈춘다.
+- 세션·템플릿을 조회하는 동안 폰트 목록과 기본 폰트를 미리 받는다(`utils/fontManager.ts`, `embed.tsx`).
+
+### 22.2 기본 폰트 분할 (`library_fonts.web_sources`)
+
+- 화면에서는 기본 글자 조각을 먼저 받고, 한자 조각은 한자를 쓸 때만 받는다. 값 형식은 `[{ "url": "...", "unicodeRange": "U+..." }]` 이고 `NULL` 이면 종전처럼 원본을 받는다.
+- 조각이 도착하면 글자 폭을 다시 잰다(`FontPlugin.ts`·`fontWebSources.ts`).
+- **PDF 외곽선은 계속 `file_url` 원본을 쓴다. 원본 파일을 지우지 않는다.** 원본은 편집기가 열린 뒤 낮은 우선순위로 받으므로, 열자마자 완료하면 원본을 기다리느라 완료가 늦어질 수 있다.
+- 폰트의 원본 파일을 바꾸면 API 가 이전 `web_sources` 를 자동으로 비운다. 새 조각을 만들어 다시 등록해야 한다.
+
+등록 순서:
+
+1. `python3 scripts/split-web-font.py 원본.otf 출력폴더` 로 조각과 등록용 JSON 을 만든다(`fonttools`·`brotli` 필요).
+2. 조각 파일을 저장소 `library/` 에 올리고 외부에서 받아지는지 확인한다.
+3. 같은 원본을 쓰는 `library_fonts` 행의 `web_sources` 에 JSON 을 넣는다.
+
+되돌리기: 해당 행의 `web_sources` 를 `NULL` 로 바꾼다. 코드 배포는 필요 없다.
+
+### 22.3 확인한 범위와 남은 확인
+
+- 로컬 Chromium·iOS 시뮬레이터 Safari 에서 화면과 완료 PDF 가 원본 폰트 결과와 같았다. 운영 편집기에서 한자를 입력하면 한자 조각을 받는 것도 확인했다.
+- 실물 휴대폰, 카카오톡 인앱 브라우저, 한자를 넣은 실제 주문 완료는 아직 확인하지 않았다.
+
+### 22.4 핵심 파일
+
+| 영역 | 파일 |
+|---|---|
+| 청크 분리·미리 받기 | `apps/editor/vite.config.ts`, `apps/editor/vite-plugins/pdfOnlyDependencies.ts`, `apps/editor/vite-plugins/embedPreload.ts` |
+| 폰트 목록·선로딩 | `apps/editor/src/utils/fontManager.ts`, `apps/editor/src/embed.tsx`, `apps/editor/src/hooks/useFontPreview.ts` |
+| 조각 등록·글자 수집 | `packages/canvas-core/src/plugins/FontPlugin.ts`, `packages/canvas-core/src/plugins/fontWebSources.ts` |
+| 서버·DB | `apps/api/src/library/library.service.ts`, `apps/api/migrations/20261225_add_library_font_web_sources.sql` |
+| 조각 생성 | `scripts/split-web-font.py` |
+| 테스트 | `apps/editor/src/utils/firstLoad.test.ts`, `packages/canvas-core/src/plugins/FontPlugin.webSources.test.ts` |
